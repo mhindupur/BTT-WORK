@@ -49,9 +49,12 @@ export default function ResizableSplit({
   return (
     <div
       ref={rootRef}
-      className={`flex flex-col xl:flex-row items-stretch w-full min-w-0 gap-0 ${className}`}
+      className={`flex flex-col xl:flex-row items-stretch w-full min-w-0 min-h-0 gap-0 ${className}`}
     >
-      <div className="min-w-0 w-full xl:w-auto" style={{ flexBasis: `${leftPct}%`, flexGrow: 0, flexShrink: 0 }}>
+      <div
+        className="min-w-0 w-full xl:w-auto xl:h-full min-h-0"
+        style={{ flexBasis: `${leftPct}%`, flexGrow: 0, flexShrink: 0 }}
+      >
         {left}
       </div>
       <div
@@ -59,7 +62,7 @@ export default function ResizableSplit({
         aria-orientation="vertical"
         aria-valuenow={Math.round(leftPct)}
         tabIndex={0}
-        className="hidden xl:flex w-3 shrink-0 cursor-col-resize items-center justify-center group touch-none select-none"
+        className="hidden xl:flex w-3 shrink-0 cursor-col-resize items-center justify-center group touch-none select-none self-stretch"
         onPointerDown={(e) => {
           dragging.current = true;
           document.body.style.cursor = "col-resize";
@@ -74,7 +77,7 @@ export default function ResizableSplit({
       >
         <span className="h-16 w-1 rounded-full bg-slate-300 group-hover:bg-btt-navy group-active:bg-btt-green transition" />
       </div>
-      <div className="min-w-0 flex-1 w-full mt-4 xl:mt-0">{right}</div>
+      <div className="min-w-0 flex-1 w-full mt-4 xl:mt-0 xl:h-full min-h-0">{right}</div>
     </div>
   );
 }

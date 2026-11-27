@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import api from "../../api";
 import DonutChart from "../../components/DonutChart";
 import ListToolbar from "../../components/ListToolbar";
+import ResizableSplit from "../../components/ResizableSplit";
 import { DOC_STATUS_LABEL, VEHICLE_DOC_SECTIONS } from "../../constants/vehicleDocs";
 import { ownershipLabel } from "../../constants/vehicleFields";
+import { useLayoutChrome } from "../../layoutChrome";
 import { downloadExcel, excelStamp } from "../../utils/exportExcel";
 import { matchSearch } from "../../utils/listFilter";
 
@@ -20,6 +22,7 @@ function dateStr(v) {
 }
 
 export default function AdminVehicleApprovals() {
+  const { setSidebarCollapsed, toggleSidebar } = useLayoutChrome();
   const [rows, setRows] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [docs, setDocs] = useState([]);
@@ -68,7 +71,9 @@ export default function AdminVehicleApprovals() {
     setPreviewDoc(null);
     setPreviewedDocIds(new Set());
     loadDocs(selectedId).catch(console.error);
-  }, [selectedId]);
+    setSidebarCollapsed(Boolean(selectedId));
+    return () => setSidebarCollapsed(false);
+  }, [selectedId, setSidebarCollapsed]);
 
   useEffect(() => {
     if (!docs.length) {
@@ -206,12 +211,292 @@ export default function AdminVehicleApprovals() {
     await load();
   }
 
+  function closeReview() {
+    setSelectedId(null);
+    setSidebarCollapsed(false);
+  }
+
+  // Full-screen review workspace
+  if (selected) {
+    return (
+      <div className="w-full min-w-0 -m-4 sm:-m-6 min-h-[calc(100dvh-0px)] flex flex-col bg-btt-soft">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 bg-white border-b border-slate-200">
+          <div className="min-w-0">
+            <h2 className="text-lg sm:text-xl font-bold text-btt-navy truncate">
+              Review {selected.registration_number}
+            </h2>
+            <p className="text-xs text-slate-600">
+              Checklist 40% · Preview 60% — drag the divider to resize. Left menu is hidden for space.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              className="px-3 py-1.5 rounded-lg border text-xs font-semibold text-btt-navy"
+              onClick={toggleSidebar}
+            >
+              Toggle menu
+            </button>
+            <button
+              type="button"
+              className="px-3 py-1.5 rounded-lg border text-xs font-semibold text-slate-700"
+              onClick={closeReview}
+            >
+              Close review
+            </button>
+          </div>
+        </div>
+
+        {err && (
+          <div className="mx-3 sm:mx-4 mt-2 p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-800">
+            {err}
+          </div>
+        )}
+        {msg && (
+          <div className="mx-3 sm:mx-4 mt-2 p-3 rounded-xl bg-green-50 border border-green-200 text-sm text-green-800">
+            {msg}
+          </div>
+        )}
+
+        <div className="flex-1 min-h-0 p-2 sm:p-3">
+          <ResizableSplit
+            initialLeftPercent={40}
+            minLeftPercent={28}
+            maxLeftPercent={58}
+            className="h-full xl:h-[calc(100dvh-4.5rem)] items-stretch"
+            left={
+              <div className="h-full min-h-[50vh] xl:min-h-0 overflow-y-auto space-y-3 pr-1">
+                <div className="grid sm:grid-cols-2 gap-2 text-xs rounded-xl bg-white border border-slate-200 p-3">
+                  <div>
+                    <span className="text-slate-500">Site</span>
+                    <div className="font-semibold text-sm">
+                      {selected.client_name || "—"}
+                      {selected.site_code ? ` (${selected.site_code})` : ""}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Ownership</span>
+                    <div className="font-semibold text-sm">{ownershipLabel(selected.ownership)}</div>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Owner</span>
+                    <div className="font-semibold text-sm">
+                      {selected.owner_name || "—"}
+                      {selected.owner_phone ? ` · ${selected.owner_phone}` : ""}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Driver</span>
+                    <div className="font-semibold text-sm">
+                      {selected.driver_name || "—"}
+                      {selected.driver_phone ? ` · ${selected.driver_phone}` : ""}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Engine</span>
+                    <div className="font-semibold font-mono">{selected.engine_number || "—"}</div>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Chassis</span>
+                    <div className="font-semibold font-mono">{selected.chassis_number || "—"}</div>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <h3 className="font-bold text-btt-navy text-sm sticky top-0 bg-btt-soft/95 py-1 z-10">
+                    Documents checklist
+                  </h3>
+                  {VEHICLE_DOC_SECTIONS.map((section) => {
+                    const d = docsByType[section.type];
+                    const active = previewDoc?.id === d?.id;
+                    return (
+                      <div
+                        key={section.type}
+                        className={`rounded-xl border-2 p-3 bg-white ${
+                          active
+                            ? "border-btt-blue bg-btt-sky/40"
+                            : !d
+                              ? section.optional
+                                ? "border-dashed border-slate-200"
+                                : "border-slate-200"
+                              : d.status === "approved"
+                                ? "border-green-300 bg-green-50/50"
+                                : d.status === "rejected"
+                                  ? "border-red-300 bg-red-50/40"
+                                  : "border-amber-200 bg-amber-50/30"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-btt-navy text-sm">
+                              {section.title}
+                              {section.optional ? (
+                                <span className="ml-2 text-[10px] font-semibold text-slate-500 uppercase">
+                                  Optional
+                                </span>
+                              ) : null}
+                            </div>
+                            {d ? (
+                              <>
+                                <div className="text-xs mt-1 font-medium truncate">{d.original_filename}</div>
+                                <div className="text-[11px] mt-0.5 font-semibold text-slate-700">
+                                  {DOC_STATUS_LABEL[d.status] || d.status}
+                                  {d.expiry_date ? ` · expiry ${dateStr(d.expiry_date)}` : ""}
+                                  {previewedDocIds.has(Number(d.id)) ? " · viewed" : ""}
+                                </div>
+                              </>
+                            ) : (
+                              <div className="text-xs text-slate-500 mt-1">
+                                {section.optional ? "Not uploaded (optional)" : "Not uploaded"}
+                              </div>
+                            )}
+                          </div>
+                          {d && (
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                className="px-2.5 py-1.5 rounded-lg bg-white border text-xs font-semibold text-btt-navy"
+                                onClick={() => setPreviewDoc(d)}
+                              >
+                                Preview
+                              </button>
+                              {d.status === "pending" && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="px-2.5 py-1.5 rounded-lg bg-green-700 text-white text-xs font-semibold"
+                                    onClick={() => approveDoc(d.id)}
+                                  >
+                                    Verify OK
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="px-2.5 py-1.5 rounded-lg bg-red-700 text-white text-xs font-semibold"
+                                    onClick={() => setDocReject({ id: d.id, note: "" })}
+                                  >
+                                    Reject
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2 sticky bottom-0">
+                  <label className="block text-xs font-bold text-slate-800">
+                    Rejection reason (only if rejecting the vehicle)
+                  </label>
+                  <textarea
+                    className="w-full border-2 border-slate-200 rounded-xl px-3 py-2 text-sm"
+                    rows={2}
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="Example: Insurance expired / RC unclear"
+                  />
+                  {!allDocsPreviewed ? (
+                    <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2">
+                      Preview each uploaded document ({previewedDocIds.size}/{uploadedDocs.length}) before Approve.
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={approve}
+                      disabled={!allDocsPreviewed}
+                      className="flex-1 min-w-[120px] bg-green-700 text-white px-3 py-2.5 rounded-xl font-bold text-sm disabled:opacity-40"
+                    >
+                      Approve vehicle
+                    </button>
+                    <button
+                      type="button"
+                      onClick={reject}
+                      className="flex-1 min-w-[120px] bg-red-700 text-white px-3 py-2.5 rounded-xl font-bold text-sm"
+                    >
+                      Reject vehicle
+                    </button>
+                  </div>
+                </div>
+              </div>
+            }
+            right={
+              <aside className="h-full min-h-[50vh] xl:min-h-0 rounded-xl border border-slate-200 bg-slate-50 p-2 sm:p-3 flex flex-col w-full min-w-0">
+                <div className="shrink-0 flex items-center justify-between gap-2 mb-2">
+                  <div className="text-sm font-bold text-btt-navy">Document preview</div>
+                  {previewDoc ? (
+                    <div className="text-xs text-slate-600 truncate max-w-[60%]">{previewDoc.original_filename}</div>
+                  ) : null}
+                </div>
+                <div className="flex-1 min-h-0 rounded-lg bg-white border overflow-hidden">
+                  {previewDoc ? (
+                    /\.pdf($|\?)/i.test(previewDoc.original_filename || previewDoc.file_path || "") ? (
+                      <iframe
+                        title="Document preview"
+                        src={previewDoc.file_path}
+                        className="w-full h-full min-h-[60vh] xl:min-h-0"
+                      />
+                    ) : (
+                      <div className="w-full h-full min-h-[60vh] xl:min-h-0 overflow-auto flex items-center justify-center p-2">
+                        <img
+                          src={previewDoc.file_path}
+                          alt={previewDoc.original_filename || "Document"}
+                          className="max-w-full max-h-full object-contain"
+                        />
+                      </div>
+                    )
+                  ) : (
+                    <div className="h-full min-h-[40vh] flex items-center justify-center text-sm text-slate-400">
+                      Select Preview on a document in the checklist
+                    </div>
+                  )}
+                </div>
+              </aside>
+            }
+          />
+        </div>
+
+        {docReject && (
+          <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
+            <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-3 shadow-xl">
+              <h3 className="text-lg font-bold text-btt-navy">Reject this document</h3>
+              <p className="text-sm text-slate-600">Write a short reason so the site manager knows what to fix.</p>
+              <textarea
+                className="w-full border-2 rounded-xl px-3 py-3 text-base"
+                rows={3}
+                value={docReject.note}
+                onChange={(e) => setDocReject({ ...docReject, note: e.target.value })}
+                placeholder="Example: Photo is blurry"
+                autoFocus
+              />
+              <div className="flex justify-end gap-2">
+                <button type="button" className="px-4 py-2 rounded-xl border" onClick={() => setDocReject(null)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="px-4 py-2 rounded-xl bg-red-700 text-white font-semibold"
+                  onClick={rejectDoc}
+                >
+                  Reject document
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
         <h1 className="text-2xl font-bold text-btt-navy">Vehicle approvals</h1>
         <p className="text-sm text-slate-600 mt-1">
-          Open a vehicle, check each document, then Approve or Reject. Until approved, site manager cannot assign work.
+          Open a vehicle to review documents full-screen. Checklist and preview use the full width with a
+          resizable divider.
         </p>
       </div>
       {err && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-800">{err}</div>}
@@ -255,7 +540,7 @@ export default function AdminVehicleApprovals() {
         />
         <ul className="divide-y">
           {filteredRows.map((r) => (
-            <li key={r.id} className={`p-4 ${Number(selectedId) === Number(r.id) ? "bg-amber-50/50" : ""}`}>
+            <li key={r.id} className="p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="font-bold text-lg text-btt-navy">{r.registration_number}</div>
@@ -289,260 +574,6 @@ export default function AdminVehicleApprovals() {
           )}
         </ul>
       </div>
-
-      {selected && (
-        <div className="w-full min-w-0 space-y-3">
-          <div className="flex flex-wrap items-start justify-between gap-2 bg-white rounded-2xl border border-slate-200 p-4">
-            <div>
-              <h2 className="text-xl font-bold text-btt-navy">Review {selected.registration_number}</h2>
-              <p className="text-sm text-slate-600 mt-1">
-                Checklist on the left · live document preview on the right. Verify each file, then approve or reject.
-              </p>
-            </div>
-            <button type="button" className="text-sm text-slate-600 underline" onClick={() => setSelectedId(null)}>
-              Close
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start w-full">
-            <div className="space-y-4 min-w-0">
-              <div className="grid sm:grid-cols-2 gap-3 text-sm rounded-2xl bg-white border border-slate-200 p-4">
-                <div>
-                  <span className="text-slate-500">Serial</span>
-                  <div className="font-semibold font-mono">{selected.vehicle_serial || "—"}</div>
-                </div>
-                <div>
-                  <span className="text-slate-500">Site</span>
-                  <div className="font-semibold">
-                    {selected.client_name || "—"}
-                    {selected.site_code ? ` (${selected.site_code})` : ""}
-                  </div>
-                </div>
-                <div>
-                  <span className="text-slate-500">Ownership</span>
-                  <div className="font-semibold">{ownershipLabel(selected.ownership)}</div>
-                </div>
-                <div>
-                  <span className="text-slate-500">Owner</span>
-                  <div className="font-semibold">
-                    {selected.owner_name || "—"}
-                    {selected.owner_phone ? ` · ${selected.owner_phone}` : ""}
-                  </div>
-                </div>
-                <div>
-                  <span className="text-slate-500">Driver</span>
-                  <div className="font-semibold">
-                    {selected.driver_name || "—"}
-                    {selected.driver_phone ? ` · ${selected.driver_phone}` : ""}
-                  </div>
-                </div>
-                <div>
-                  <span className="text-slate-500">Model / registered</span>
-                  <div className="font-semibold">
-                    {selected.vehicle_type_name || selected.make_model || "—"}
-                    {selected.registered_date ? ` · ${dateStr(selected.registered_date)}` : ""}
-                  </div>
-                </div>
-                <div>
-                  <span className="text-slate-500">Engine no</span>
-                  <div className="font-semibold font-mono text-xs">{selected.engine_number || "—"}</div>
-                </div>
-                <div>
-                  <span className="text-slate-500">Chassis no</span>
-                  <div className="font-semibold font-mono text-xs">{selected.chassis_number || "—"}</div>
-                </div>
-                <div className="sm:col-span-2">
-                  <span className="text-slate-500">Account / IFSC</span>
-                  <div className="font-semibold">
-                    {selected.account_holder_name || selected.account_number || selected.account_ifsc
-                      ? [
-                          selected.account_holder_name,
-                          selected.account_number,
-                          selected.account_ifsc,
-                          selected.account_bank_name,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")
-                      : "—"}
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-3 min-w-0">
-                <h3 className="font-bold text-btt-navy">Documents checklist</h3>
-                {VEHICLE_DOC_SECTIONS.map((section) => {
-                  const d = docsByType[section.type];
-                  const active = previewDoc?.id === d?.id;
-                  return (
-                    <div
-                      key={section.type}
-                      className={`rounded-2xl border-2 p-4 bg-white ${
-                        active
-                          ? "border-btt-blue bg-btt-sky/40"
-                          : !d
-                            ? section.optional
-                              ? "border-dashed border-slate-200"
-                              : "border-slate-200"
-                            : d.status === "approved"
-                              ? "border-green-300 bg-green-50/50"
-                              : d.status === "rejected"
-                                ? "border-red-300 bg-red-50/40"
-                                : "border-amber-200 bg-amber-50/30"
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="font-bold text-btt-navy">
-                            {section.title}
-                            {section.optional ? (
-                              <span className="ml-2 text-xs font-semibold text-slate-500 uppercase">Optional</span>
-                            ) : null}
-                          </div>
-                          <div className="text-xs text-slate-500">{section.short}</div>
-                          {d ? (
-                            <>
-                              <div className="text-sm mt-2 font-medium truncate max-w-xs sm:max-w-md">
-                                {d.original_filename}
-                              </div>
-                              <div className="text-xs mt-1 font-semibold text-slate-700">
-                                {DOC_STATUS_LABEL[d.status] || d.status}
-                                {d.expiry_date ? ` · expiry ${dateStr(d.expiry_date)}` : ""}
-                              </div>
-                              {d.rejection_note ? (
-                                <div className="text-xs text-red-700 mt-1">Note: {d.rejection_note}</div>
-                              ) : null}
-                            </>
-                          ) : (
-                            <div className="text-sm text-slate-500 mt-2">
-                              {section.optional ? "Not uploaded (optional)" : "Not uploaded"}
-                            </div>
-                          )}
-                        </div>
-                        {d && (
-                          <div className="flex flex-wrap gap-2">
-                            <button
-                              type="button"
-                              className="px-3 py-2 rounded-xl bg-white border text-sm font-semibold text-btt-navy"
-                              onClick={() => setPreviewDoc(d)}
-                            >
-                              Preview
-                            </button>
-                            {d.status === "pending" && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="px-3 py-2 rounded-xl bg-green-700 text-white text-sm font-semibold"
-                                  onClick={() => approveDoc(d.id)}
-                                >
-                                  Verify OK
-                                </button>
-                                <button
-                                  type="button"
-                                  className="px-3 py-2 rounded-xl bg-red-700 text-white text-sm font-semibold"
-                                  onClick={() => setDocReject({ id: d.id, note: "" })}
-                                >
-                                  Reject doc
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
-                <label className="block text-sm font-bold text-slate-800">
-                  Rejection reason (required only if rejecting the whole vehicle)
-                </label>
-                <textarea
-                  className="w-full border-2 border-slate-200 rounded-xl px-3 py-3 text-base"
-                  rows={2}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="Example: Insurance expired / RC unclear — please re-upload"
-                />
-                {!allDocsPreviewed ? (
-                  <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3">
-                    Open Preview on each uploaded document ({previewedDocIds.size}/{uploadedDocs.length} viewed)
-                    before Approve is enabled.
-                  </p>
-                ) : null}
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={approve}
-                    disabled={!allDocsPreviewed}
-                    className="flex-1 min-w-[140px] bg-green-700 text-white px-4 py-3 rounded-xl font-bold disabled:opacity-40"
-                  >
-                    Approve vehicle
-                  </button>
-                  <button
-                    type="button"
-                    onClick={reject}
-                    className="flex-1 min-w-[140px] bg-red-700 text-white px-4 py-3 rounded-xl font-bold"
-                  >
-                    Reject vehicle
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <aside className="rounded-2xl border border-slate-200 bg-slate-50 p-3 min-h-[420px] xl:sticky xl:top-4 h-fit w-full min-w-0">
-              <div className="text-sm font-bold text-btt-navy mb-1">Document preview</div>
-              {previewDoc ? (
-                <>
-                  <div className="text-xs text-slate-600 mb-2 truncate">{previewDoc.original_filename}</div>
-                  {/\.pdf($|\?)/i.test(previewDoc.original_filename || previewDoc.file_path || "") ? (
-                    <iframe
-                      title="Document preview"
-                      src={previewDoc.file_path}
-                      className="w-full h-[min(78vh,860px)] rounded-lg bg-white border"
-                    />
-                  ) : (
-                    <img
-                      src={previewDoc.file_path}
-                      alt={previewDoc.original_filename || "Document"}
-                      className="w-full max-h-[min(78vh,860px)] object-contain rounded-lg bg-white border"
-                    />
-                  )}
-                </>
-              ) : (
-                <div className="h-72 flex items-center justify-center text-sm text-slate-400 border border-dashed rounded-lg bg-white">
-                  No document selected yet
-                </div>
-              )}
-            </aside>
-          </div>
-        </div>
-      )}
-
-      {docReject && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-3 shadow-xl">
-            <h3 className="text-lg font-bold text-btt-navy">Reject this document</h3>
-            <p className="text-sm text-slate-600">Write a short reason so the site manager knows what to fix.</p>
-            <textarea
-              className="w-full border-2 rounded-xl px-3 py-3 text-base"
-              rows={3}
-              value={docReject.note}
-              onChange={(e) => setDocReject({ ...docReject, note: e.target.value })}
-              placeholder="Example: Photo is blurry"
-              autoFocus
-            />
-            <div className="flex justify-end gap-2">
-              <button type="button" className="px-4 py-2 rounded-xl border" onClick={() => setDocReject(null)}>
-                Cancel
-              </button>
-              <button type="button" className="px-4 py-2 rounded-xl bg-red-700 text-white font-semibold" onClick={rejectDoc}>
-                Reject document
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
