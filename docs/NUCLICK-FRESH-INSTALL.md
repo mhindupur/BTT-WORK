@@ -160,6 +160,8 @@ cp .env.example .env
 nano .env
 ```
 
+**Important:** `.env.example` uses port **3308** (local Docker). On EC2 MySQL is **3306**. Change it or login will fail with `ECONNREFUSED 127.0.0.1:3308`.
+
 **Use exactly this shape** (replace secrets; **only one** `PUBLIC_WEB_ORIGIN`):
 
 ```env
