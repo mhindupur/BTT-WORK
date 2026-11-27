@@ -208,6 +208,8 @@ pm2 logs btt-fleet-api --lines 30
 # Expect: BTT Fleet API http://127.0.0.1:4000
 # Expect: [cors] PUBLIC_WEB_ORIGIN=https://nuclick.bttcabs.com
 # If you still see port 3308: grep DATABASE_URL .env  (must be 3306) then delete+start again
+# Note: pm2 logs keep OLD error lines across restarts — flush before judging:
+#   pm2 flush btt-fleet-api
 ```
 
 Local API check:
