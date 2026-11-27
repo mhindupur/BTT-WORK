@@ -34,10 +34,12 @@ Demo users are created by `npm run seed` in `fleet-api` (see `fleet-api/.env.exa
 
 ## Deploy (AWS EC2)
 
+- **Fresh NUCLICK install (split DNS + Nginx):** [docs/NUCLICK-FRESH-INSTALL.md](./docs/NUCLICK-FRESH-INSTALL.md)
 - Step-by-step: [docs/AWS-EC2-DEPLOY.md](./docs/AWS-EC2-DEPLOY.md)
 - Ops notes: [docs/AWS-EC2-RUNBOOK.md](./docs/AWS-EC2-RUNBOOK.md)
 
-**Important:** build and run under the same path Nginx serves (often `/opt/btt/BTT-WORK`), not only `~/BTT-WORK`.
+**Production hosts:** `nuclick.bttcabs.com` (web) · `apinuclick.bttcabs.com` (API)  
+**Important:** build and run under `/opt/btt/BTT-WORK` (the path Nginx serves), not only `~/BTT-WORK`.
 
 ---
 
