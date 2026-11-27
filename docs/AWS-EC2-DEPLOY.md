@@ -402,16 +402,26 @@ Example:
 - Web UI: `https://nuclick.bttcabs.com`
 - API: `https://apinuclick.bttcabs.com`
 
-1. Nginx for **apinuclick** proxies `/` (or `/api` + `/uploads`) to `http://127.0.0.1:4000`
-2. Nginx for **nuclick** serves only `fleet-web/dist` (static)
-3. Build the web app with the API origin baked in:
+1. Nginx for **apinuclick** proxies `/` to `http://127.0.0.1:4000` (as in `NUCLICK-API`)
+2. Nginx for **nuclick** serves `fleet-web/dist` only (as in `NUCLICK-FE`) — it does **not** proxy `/api`
+3. Point the SPA at the API host via **runtime** `dist/config.js` (preferred) or build-time `VITE_API_ORIGIN`:
 
 ```bash
-cd /opt/btt/BTT-WORK/fleet-web
-VITE_API_ORIGIN=https://apinuclick.bttcabs.com npm run build
+cd /opt/btt/BTT-WORK
+git pull
+cd fleet-web
+npm install
+npm run build
+
+# Ensure runtime config (survives rebuild if you edit public/config.js before build)
+grep apiOrigin dist/config.js
+# should show: apiOrigin: "https://apinuclick.bttcabs.com"
+
+# Or edit after build:
+# sudo nano dist/config.js
 ```
 
-4. API CORS must allow the web origin:
+4. API CORS must allow the web origin (`fleet-api/.env`):
 
 ```env
 PUBLIC_WEB_ORIGIN=https://nuclick.bttcabs.com
@@ -422,7 +432,11 @@ PAYMENT_PUBLIC_BASE_URL=https://nuclick.bttcabs.com
 pm2 restart btt-fleet-api --update-env
 ```
 
-If login hits `https://nuclick.bttcabs.com/api/...` and returns **405**, the UI was built without `VITE_API_ORIGIN` (or Nginx on the web host is not proxying `/api`). Rebuild with the variable above.
+5. Hard-refresh the browser (Ctrl+Shift+R). Network tab must show:
+
+`POST https://apinuclick.bttcabs.com/api/auth/login`
+
+**Why 405 on nuclick `/api`:** `NUCLICK-FE` has no `/api` proxy — only `try_files` for the SPA. Relative `/api` posts hit the static site and Nginx returns **405**. The UI must use `apinuclick` (via `config.js` / `VITE_API_ORIGIN`), not the web hostname.
 
 ---
 

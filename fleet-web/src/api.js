@@ -1,16 +1,20 @@
 import axios from "axios";
 
 /**
- * Production split-host setup:
- *   Web:  https://nuclick.bttcabs.com
- *   API:  https://apinuclick.bttcabs.com
- * Build with: VITE_API_ORIGIN=https://apinuclick.bttcabs.com
- *
- * Local/dev (or same-host Nginx proxy): leave unset → relative /api + /uploads.
+ * API host resolution (first match wins):
+ * 1. Runtime  window.__NUCLICK_CONFIG__.apiOrigin  (/config.js — auto-maps nuclick → apinuclick)
+ * 2. Build-time VITE_API_ORIGIN
+ * 3. Relative "/api" (local Vite proxy or same-host Nginx)
  */
-const API_ORIGIN = String(import.meta.env.VITE_API_ORIGIN || "")
-  .trim()
-  .replace(/\/$/, "");
+function resolveApiOrigin() {
+  const runtime = globalThis.__NUCLICK_CONFIG__?.apiOrigin;
+  const fromRuntime = runtime == null ? "" : String(runtime).trim();
+  const fromEnv = String(import.meta.env.VITE_API_ORIGIN || "").trim();
+  const raw = fromRuntime || fromEnv || "";
+  return raw.replace(/\/$/, "");
+}
+
+const API_ORIGIN = resolveApiOrigin();
 
 export const apiOrigin = API_ORIGIN;
 export const apiBaseURL = API_ORIGIN ? `${API_ORIGIN}/api` : "/api";
@@ -22,6 +26,10 @@ export function mediaUrl(path) {
   if (/^(https?:|blob:|data:)/i.test(p)) return p;
   if (API_ORIGIN && p.startsWith("/uploads")) return `${API_ORIGIN}${p}`;
   return p;
+}
+
+if (typeof console !== "undefined" && API_ORIGIN) {
+  console.info("[nuclick] API base:", apiBaseURL);
 }
 
 const api = axios.create({ baseURL: apiBaseURL });
