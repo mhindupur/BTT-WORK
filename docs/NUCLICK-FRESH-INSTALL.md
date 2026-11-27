@@ -86,12 +86,24 @@ node -v && npm -v && mysql --version
 
 ## C. Clone / place the app under `/opt/btt/BTT-WORK`
 
+**If `/opt/btt/BTT-WORK` already exists** (most common — skip `git clone`):
+
+```bash
+cd /opt/btt/BTT-WORK
+git remote -v
+# should show: https://github.com/mhindupur/BTT-WORK.git
+
+git fetch origin
+git checkout cursor/btt-fleet-proposal
+git pull origin cursor/btt-fleet-proposal
+```
+
+**Only if the folder does not exist** — clone with the full URL (do **not** copy `…` from chat summaries):
+
 ```bash
 sudo mkdir -p /opt/btt
 sudo chown -R ubuntu:ubuntu /opt/btt
 cd /opt/btt
-
-# Fresh clone (use your real GitHub URL / deploy key or HTTPS)
 git clone https://github.com/mhindupur/BTT-WORK.git BTT-WORK
 cd BTT-WORK
 git fetch origin
