@@ -82,5 +82,8 @@ app.use((err, _req, res, _next) => {
 
 app.listen(PORT, () => {
   console.log(`BTT Fleet API http://127.0.0.1:${PORT}`);
+  console.log(
+    `[cors] PUBLIC_WEB_ORIGIN=${process.env.PUBLIC_WEB_ORIGIN || "(unset → reflect any)"}`
+  );
   startExpiryReminderScheduler();
 });
