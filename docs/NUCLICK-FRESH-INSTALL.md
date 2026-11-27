@@ -196,6 +196,8 @@ npm install --omit=dev
 npm run seed
 mkdir -p uploads
 
+# After editing .env: delete + start (do not only `restart` — PM2 can keep a stale DATABASE_URL)
+unset DATABASE_URL
 pm2 delete btt-fleet-api 2>/dev/null || true
 pm2 start src/index.js --name btt-fleet-api --cwd /opt/btt/BTT-WORK/fleet-api
 pm2 save
@@ -205,6 +207,7 @@ pm2 startup
 pm2 logs btt-fleet-api --lines 30
 # Expect: BTT Fleet API http://127.0.0.1:4000
 # Expect: [cors] PUBLIC_WEB_ORIGIN=https://nuclick.bttcabs.com
+# If you still see port 3308: grep DATABASE_URL .env  (must be 3306) then delete+start again
 ```
 
 Local API check:
