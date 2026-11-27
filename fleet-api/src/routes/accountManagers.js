@@ -40,6 +40,16 @@ r.get("/", async (_req, res) => {
   res.json(out);
 });
 
+function normalizePhone10(raw) {
+  if (raw == null || raw === "") return null;
+  const digits = String(raw).replace(/\D/g, "").slice(0, 10);
+  if (!digits) return null;
+  if (!/^\d{10}$/.test(digits)) {
+    return { error: "Phone must be exactly 10 digits" };
+  }
+  return digits;
+}
+
 r.post("/", async (req, res) => {
   const { email, full_name, phone, password, client_ids } = req.body || {};
   if (!email || !full_name) {
@@ -49,6 +59,8 @@ r.post("/", async (req, res) => {
   if (plain.length < 6) {
     return res.status(400).json({ error: "password required (min 6 characters)" });
   }
+  const phoneNorm = normalizePhone10(phone);
+  if (phoneNorm && phoneNorm.error) return res.status(400).json({ error: phoneNorm.error });
   const exists = await queryOne("SELECT id FROM users WHERE email = ?", [email.trim().toLowerCase()]);
   if (exists) return res.status(409).json({ error: "Email already in use" });
 
@@ -66,7 +78,7 @@ r.post("/", async (req, res) => {
   const hash = await bcrypt.hash(plain, 10);
   const ures = await execute(
     "INSERT INTO users (email, password_hash, role, full_name, phone) VALUES (?,?,?,?,?)",
-    [email.trim().toLowerCase(), hash, "account_manager", full_name, phone || null]
+    [email.trim().toLowerCase(), hash, "account_manager", full_name, phoneNorm]
   );
   for (const cid of ids) {
     await execute(
@@ -85,16 +97,22 @@ r.patch("/:id", async (req, res) => {
   if (!existing) return res.status(404).json({ error: "Not found" });
 
   const { full_name, phone, is_active, client_ids } = req.body || {};
+  let phoneNorm = null;
+  if (phone != null) {
+    phoneNorm = normalizePhone10(phone);
+    if (phoneNorm && phoneNorm.error) return res.status(400).json({ error: phoneNorm.error });
+  }
   if (full_name != null || phone != null || is_active != null) {
     await execute(
       `UPDATE users SET
         full_name = COALESCE(?, full_name),
-        phone = COALESCE(?, phone),
+        phone = CASE WHEN ? THEN ? ELSE phone END,
         is_active = COALESCE(?, is_active)
        WHERE id = ?`,
       [
         full_name ?? null,
-        phone ?? null,
+        phone != null ? 1 : 0,
+        phone != null ? phoneNorm : null,
         is_active == null ? null : is_active ? 1 : 0,
         existing.id,
       ]

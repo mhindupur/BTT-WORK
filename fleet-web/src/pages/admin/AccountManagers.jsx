@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import api from "../../api";
 import ListToolbar from "../../components/ListToolbar";
 import PasswordInput from "../../components/PasswordInput";
+import PhoneInput from "../../components/PhoneInput";
 import { downloadExcel, excelStamp } from "../../utils/exportExcel";
 import { matchSearch } from "../../utils/listFilter";
+import { digits10, isValidMobile10 } from "../../utils/phone";
 import { clientLabel } from "../../utils/vehicleReg";
 
 export default function AdminAccountManagers() {
@@ -85,11 +87,16 @@ export default function AdminAccountManagers() {
       setErr("Password must be at least 6 characters");
       return;
     }
+    const phone = digits10(form.phone);
+    if (phone && !isValidMobile10(phone)) {
+      setErr("Account manager phone must be exactly 10 digits");
+      return;
+    }
     try {
       await api.post("/account-managers", {
         email: form.email,
         full_name: form.full_name,
-        phone: form.phone || null,
+        phone: phone || null,
         password: form.password,
         client_ids: form.client_ids.map(Number),
       });
@@ -108,9 +115,14 @@ export default function AdminAccountManagers() {
     e.preventDefault();
     setErr("");
     try {
+      const phone = digits10(editing.phone);
+      if (phone && !isValidMobile10(phone)) {
+        setErr("Account manager phone must be exactly 10 digits");
+        return;
+      }
       await api.patch(`/account-managers/${editing.id}`, {
         full_name: editing.full_name,
-        phone: editing.phone || null,
+        phone: phone || null,
         client_ids: editing.client_ids.map(Number),
       });
       setEditing(null);
@@ -214,11 +226,11 @@ export default function AdminAccountManagers() {
             onChange={(e) => setForm({ ...form, email: e.target.value })}
             required
           />
-          <input
+          <PhoneInput
             className="border rounded-lg px-3 py-2"
-            placeholder="Phone"
+            placeholder="Phone (10 digits)"
             value={form.phone}
-            onChange={(e) => setForm({ ...form, phone: e.target.value })}
+            onChange={(phone) => setForm({ ...form, phone })}
           />
           <PasswordInput
             placeholder="Password * (min 6)"
@@ -324,11 +336,11 @@ export default function AdminAccountManagers() {
               onChange={(e) => setEditing({ ...editing, full_name: e.target.value })}
               required
             />
-            <input
+            <PhoneInput
               className="border rounded-lg px-3 py-2"
               value={editing.phone}
-              onChange={(e) => setEditing({ ...editing, phone: e.target.value })}
-              placeholder="Phone"
+              onChange={(phone) => setEditing({ ...editing, phone })}
+              placeholder="Phone (10 digits)"
             />
             {siteChecklist(editing.client_ids, (next) => setEditing({ ...editing, client_ids: next }))}
             <button

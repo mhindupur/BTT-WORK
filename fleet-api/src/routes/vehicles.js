@@ -13,6 +13,7 @@ import {
   pickVehicleFields,
   vehicleFieldValues,
   VEHICLE_INSERT_COLS,
+  persistDriverExtraFields,
 } from "../utils/vehiclePayload.js";
 import { notifyAdmin } from "../services/notifications.js";
 
@@ -43,15 +44,27 @@ const VEHICLE_ADMIN_ROW = `SELECT v.*, c.name AS client_name, ${SLA_SELECT}, vt.
  FROM vehicles v JOIN clients c ON c.id = v.client_id
  LEFT JOIN vehicle_types vt ON vt.id = v.vehicle_type_id`;
 
-async function listDocs(vehicleId) {
+async function listDocs(vehicleId, { history = false } = {}) {
+  const currentFilter = history ? "" : "AND vd.is_current = 1";
   return query(
     `SELECT vd.*, u.full_name AS uploaded_by_name
      FROM vehicle_documents vd
      LEFT JOIN users u ON u.id = vd.uploaded_by_user_id
      WHERE vd.vehicle_id = ?
-     ORDER BY vd.doc_type, vd.id DESC`,
+       ${currentFilter}
+     ORDER BY vd.doc_type, vd.is_current DESC, vd.id DESC`,
     [vehicleId]
   );
+}
+
+function todayIsoDate() {
+  const today = new Date();
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+}
+
+function isExpiryStillValid(expiry) {
+  if (!expiry) return true;
+  return String(expiry).slice(0, 10) > todayIsoDate();
 }
 
 async function assertSmBelongsToClient(siteManagerIds, clientId) {
@@ -135,7 +148,8 @@ admin.get("/pending-review", async (_req, res) => {
 admin.get("/:id/documents", async (req, res) => {
   const v = await queryOne("SELECT id FROM vehicles WHERE id = ?", [req.params.id]);
   if (!v) return res.status(404).json({ error: "Not found" });
-  res.json(await listDocs(req.params.id));
+  const history = String(req.query.history || "") === "1" || String(req.query.history || "") === "true";
+  res.json(await listDocs(req.params.id, { history }));
 });
 
 admin.post("/", async (req, res) => {
@@ -182,6 +196,7 @@ admin.post("/", async (req, res) => {
     [cid, reg, serialRes.serial, ...vehicleFieldValues(f, typeRes), f.is_active, f.notes]
   );
   const vid = result.insertId;
+  await persistDriverExtraFields(execute, vid, f);
   for (const smid of smIds) {
     await execute("INSERT IGNORE INTO vehicle_site_managers (vehicle_id, site_manager_id) VALUES (?,?)", [vid, smid]);
   }
@@ -234,6 +249,7 @@ admin.patch("/:id", async (req, res) => {
       form_42_47_expiry=?, form_49_expiry=?, is_active=?, notes=? WHERE id=?`,
     [client_id, registration_number, ...vehicleFieldValues(f, typeRes), f.is_active, f.notes, id]
   );
+  await persistDriverExtraFields(execute, id, f);
 
   const assignSm =
     Object.prototype.hasOwnProperty.call(body, "site_manager_id") || Array.isArray(body.site_manager_ids);
@@ -372,8 +388,25 @@ sm.post("/", async (req, res) => {
   }
   const reg = normalizeVehicleRegistration(registration_number);
   if (!reg) return res.status(400).json({ error: "Invalid vehicle number. Use CAPS without hyphen, e.g. KA01MM1234" });
-  const dup = await queryOne("SELECT id FROM vehicles WHERE registration_number = ?", [reg]);
-  if (dup) return res.status(409).json({ error: "This vehicle number is already registered" });
+  const dup = await queryOne("SELECT * FROM vehicles WHERE registration_number = ?", [reg]);
+  if (dup) {
+    if (!Number(dup.is_active)) {
+      const hist = await listDocs(dup.id, { history: true });
+      return res.status(409).json({
+        error: "This vehicle number exists but is inactive. You can re-register it for review.",
+        can_reactivate: true,
+        inactive_vehicle_id: dup.id,
+        inactive_vehicle: {
+          id: dup.id,
+          registration_number: dup.registration_number,
+          owner_name: dup.owner_name,
+          approval_status: dup.approval_status,
+        },
+        reusable_documents: hist.filter((d) => isExpiryStillValid(d.expiry_date)),
+      });
+    }
+    return res.status(409).json({ error: "This vehicle number is already registered" });
+  }
 
   const f = pickVehicleFields(req.body || {});
   const typeRes = await resolveVehicleType(req.body || {}, {});
@@ -394,6 +427,7 @@ sm.post("/", async (req, res) => {
     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,'draft',?,?)`,
     [smRow.client_id, reg, serialRes.serial, ...vehicleFieldValues(f, typeRes), smRow.id, f.notes]
   );
+  await persistDriverExtraFields(execute, result.insertId, f);
   res.status(201).json(
     await queryOne(
       `SELECT v.*, c.name AS client_name FROM vehicles v JOIN clients c ON c.id = v.client_id WHERE v.id = ?`,
@@ -450,6 +484,7 @@ sm.patch("/:id", async (req, res) => {
       approval_status='draft', rejection_note=NULL WHERE id=?`,
     [registration_number, ...vehicleFieldValues(f, typeRes), f.notes, existing.id]
   );
+  await persistDriverExtraFields(execute, existing.id, f);
   res.json(
     await queryOne(
       `SELECT v.*, c.name AS client_name FROM vehicles v JOIN clients c ON c.id = v.client_id WHERE v.id = ?`,
@@ -458,12 +493,111 @@ sm.patch("/:id", async (req, res) => {
   );
 });
 
+
+/** Re-register an inactive vehicle: reactivate, optionally restore valid docs, send through review again. */
+sm.post("/:id/reactivate", async (req, res) => {
+  const smRow = await queryOne("SELECT id, client_id FROM site_managers WHERE user_id = ?", [req.user.id]);
+  if (!smRow) return res.status(400).json({ error: "Site manager profile missing" });
+  const existing = await queryOne("SELECT * FROM vehicles WHERE id = ?", [req.params.id]);
+  if (!existing) return res.status(404).json({ error: "Not found" });
+  if (Number(existing.is_active)) {
+    return res.status(400).json({ error: "Vehicle is already active" });
+  }
+  if (Number(existing.client_id) !== Number(smRow.client_id)) {
+    return res.status(403).json({ error: "Vehicle belongs to another site" });
+  }
+
+  const body = req.body || {};
+  const f = pickVehicleFields({ ...existing, ...body }, existing);
+  const typeRes = await resolveVehicleType(body, existing);
+  if (typeRes.error) return res.status(typeRes.status).json({ error: typeRes.error });
+  const gpsRes = await resolveGpsVendor(body, existing, f.gps_installed);
+  if (gpsRes.error) return res.status(gpsRes.status).json({ error: gpsRes.error });
+  f.gps_vendor_id = gpsRes.gps_vendor_id;
+  f.gps_vendor = gpsRes.gps_vendor;
+
+  await execute(
+    `UPDATE vehicles SET
+      owner_name=?, owner_phone=?, driver_name=?, driver_phone=?, ownership=?, make_model=?, vehicle_type_id=?, fuel_type=?,
+      seating_capacity=?, registration_date=?, registered_date=?, manufacture_year=?, attach_date=?, sub_vendor=?, sub_vendor_phone=?,
+      contractual_name=?, contractual_phone=?, account_holder_name=?, account_number=?, account_ifsc=?, account_bank_name=?,
+      engine_number=?, chassis_number=?, ac_type=?,
+      gps_installed=?, gps_imei=?, gps_vendor=?, gps_vendor_id=?,
+      insurance_expiry=?, fitness_expiry=?, puc_expiry=?, tax_expiry=?, permit_expiry=?,
+      form_42_47_expiry=?, form_49_expiry=?, notes=?,
+      is_active=1, approval_status='draft', rejection_note=NULL,
+      submitted_by_site_manager_id=?, submitted_at=NULL, reviewed_at=NULL, reviewed_by_user_id=NULL
+     WHERE id=?`,
+    [...vehicleFieldValues(f, typeRes), f.notes, smRow.id, existing.id]
+  );
+  await persistDriverExtraFields(execute, existing.id, f);
+
+  const restoreIds = Array.isArray(body.restore_doc_ids)
+    ? body.restore_doc_ids.map(Number).filter(Boolean)
+    : [];
+  if (restoreIds.length) {
+    for (const docId of restoreIds) {
+      const doc = await queryOne(
+        "SELECT * FROM vehicle_documents WHERE id = ? AND vehicle_id = ?",
+        [docId, existing.id]
+      );
+      if (!doc || !isExpiryStillValid(doc.expiry_date)) continue;
+      await execute(
+        `UPDATE vehicle_documents SET is_current = 0, superseded_at = NOW()
+         WHERE vehicle_id = ? AND doc_type = ? AND is_current = 1`,
+        [existing.id, doc.doc_type]
+      );
+      await execute(
+        `UPDATE vehicle_documents SET is_current = 1, superseded_at = NULL, status = 'pending',
+          rejection_note = NULL, reviewed_at = NULL, reviewed_by_user_id = NULL
+         WHERE id = ?`,
+        [doc.id]
+      );
+    }
+  } else if (body.restore_valid_docs) {
+    const hist = await listDocs(existing.id, { history: true });
+    const byType = {};
+    for (const d of hist) {
+      if (!isExpiryStillValid(d.expiry_date)) continue;
+      if (!byType[d.doc_type] || Number(d.id) > Number(byType[d.doc_type].id)) byType[d.doc_type] = d;
+    }
+    for (const doc of Object.values(byType)) {
+      await execute(
+        `UPDATE vehicle_documents SET is_current = 0, superseded_at = NOW()
+         WHERE vehicle_id = ? AND doc_type = ? AND is_current = 1 AND id <> ?`,
+        [existing.id, doc.doc_type, doc.id]
+      );
+      await execute(
+        `UPDATE vehicle_documents SET is_current = 1, superseded_at = NULL, status = 'pending',
+          rejection_note = NULL, reviewed_at = NULL, reviewed_by_user_id = NULL
+         WHERE id = ?`,
+        [doc.id]
+      );
+    }
+  }
+
+  await execute(
+    "INSERT IGNORE INTO vehicle_site_managers (vehicle_id, site_manager_id) VALUES (?,?)",
+    [existing.id, smRow.id]
+  );
+
+  res.json({
+    ...(await queryOne(
+      `SELECT v.*, c.name AS client_name FROM vehicles v JOIN clients c ON c.id = v.client_id WHERE v.id = ?`,
+      [existing.id]
+    )),
+    documents: await listDocs(existing.id),
+    message: "Vehicle re-activated as draft. Review documents and submit for admin approval again.",
+  });
+});
+
 sm.get("/:id/documents", async (req, res) => {
   const smRow = await queryOne("SELECT id FROM site_managers WHERE user_id = ?", [req.user.id]);
   if (!smRow) return res.status(400).json({ error: "Site manager profile missing" });
   const access = await smCanAccessVehicle(smRow.id, req.params.id);
   if (access.error) return res.status(access.status).json({ error: access.error });
-  res.json(await listDocs(req.params.id));
+  const history = String(req.query.history || "") === "1" || String(req.query.history || "") === "true";
+  res.json(await listDocs(req.params.id, { history }));
 });
 
 sm.post("/:id/documents", uploadDoc.single("file"), async (req, res) => {
@@ -472,11 +606,8 @@ sm.post("/:id/documents", uploadDoc.single("file"), async (req, res) => {
   const access = await smCanAccessVehicle(smRow.id, req.params.id);
   if (access.error) return res.status(access.status).json({ error: access.error });
   const existing = access.vehicle;
-  if (!["draft", "rejected", "pending_review"].includes(existing.approval_status)) {
-    return res.status(400).json({ error: "Cannot upload documents for an approved vehicle here" });
-  }
-  if (Number(existing.submitted_by_site_manager_id) !== Number(smRow.id)) {
-    return res.status(403).json({ error: "You can only upload docs for vehicles you submitted" });
+  if (!["draft", "rejected", "pending_review", "approved"].includes(existing.approval_status)) {
+    return res.status(400).json({ error: "Cannot upload documents in the current vehicle status" });
   }
   if (!req.file) return res.status(400).json({ error: "file required" });
   const docType = String(req.body?.doc_type || "").toUpperCase();
@@ -496,23 +627,17 @@ sm.post("/:id/documents", uploadDoc.single("file"), async (req, res) => {
   }
   const filePath = `/uploads/vehicles/${req.file.filename}`;
 
-  // Replace previous uploads of the same type so each section has one current file
-  const oldDocs = await query(
-    "SELECT id, file_path FROM vehicle_documents WHERE vehicle_id = ? AND doc_type = ?",
+    // Keep history: mark previous current docs of this type as superseded (do not delete files)
+  await execute(
+    `UPDATE vehicle_documents SET is_current = 0, superseded_at = NOW()
+     WHERE vehicle_id = ? AND doc_type = ? AND is_current = 1`,
     [existing.id, docType]
   );
-  for (const od of oldDocs) {
-    await execute("DELETE FROM vehicle_documents WHERE id = ?", [od.id]);
-    if (od.file_path) {
-      const abs = path.join(uploadRoot, String(od.file_path).replace(/^\/uploads\/?/, ""));
-      fs.unlink(abs, () => {});
-    }
-  }
 
   const result = await execute(
     `INSERT INTO vehicle_documents
-      (vehicle_id, doc_type, file_path, original_filename, expiry_date, status, uploaded_by_user_id)
-     VALUES (?,?,?,?,?,'pending',?)`,
+      (vehicle_id, doc_type, file_path, original_filename, expiry_date, status, is_current, uploaded_by_user_id)
+     VALUES (?,?,?,?,?,'pending',1,?)`,
     [existing.id, docType, filePath, req.file.originalname || req.file.filename, expiry, req.user.id]
   );
 

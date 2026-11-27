@@ -5,23 +5,35 @@ export const OWNERSHIP_OPTIONS = [
   {
     value: "DRIVER_OWNER",
     label: "Driver/Owner",
-    help: "Owner and driver are the same person. Collect name, mobile, and account details.",
+    help: "Owner and driver are the same person. Owner name and mobile prefill driver information.",
   },
   {
-    value: "OWNER",
-    label: "Owner",
-    help: "Collect separate driver and owner details. Account details are for the owner.",
+    value: "OWN",
+    label: "OWN",
+    help: "Vehicle owned; collect owner and driver details separately.",
   },
   {
-    value: "SUB_VENDOR",
-    label: "Sub-Vendor",
-    help: "Collect driver, owner, and sub-vendor details. Account details are for the sub-vendor.",
+    value: "ATTACHED",
+    label: "Attached",
+    help: "Attached vehicle — collect owner, driver, and attach party details.",
   },
   {
-    value: "CONTRACTUAL",
-    label: "Contractual",
-    help: "Collect driver, owner, and contractual details. Account details are for the contractual party.",
+    value: "DCO",
+    label: "DCO",
+    help: "DCO engagement — collect owner, driver, and DCO party details.",
   },
+];
+
+export const BLOOD_GROUP_OPTIONS = [
+  "A+",
+  "A-",
+  "B+",
+  "B-",
+  "AB+",
+  "AB-",
+  "O+",
+  "O-",
+  "Unknown",
 ];
 
 export const FUEL_TYPE_OPTIONS = [
@@ -58,6 +70,12 @@ export const emptyVehicleDetails = () => ({
   owner_phone: "",
   driver_name: "",
   driver_phone: "",
+  driver_license_number: "",
+  driver_license_expiry: "",
+  driver_emergency_phone: "",
+  driver_blood_group: "",
+  driver_license_file: null,
+  driver_license_preview_url: "",
   fuel_type: "",
   seating_capacity: "",
   registration_date: "",
@@ -96,11 +114,16 @@ export function detailsFromVehicleRow(row = {}) {
       d.gps_installed = row.gps_installed ? "1" : "0";
       continue;
     }
-    if (k === "rc_preview_url") {
-      d.rc_preview_url = "";
+    if (k === "rc_preview_url" || k === "driver_license_file" || k === "driver_license_preview_url") {
       continue;
     }
-    if (k.endsWith("_expiry") || k === "attach_date" || k === "registration_date" || k === "registered_date") {
+    if (
+      k.endsWith("_expiry") ||
+      k === "attach_date" ||
+      k === "registration_date" ||
+      k === "registered_date" ||
+      k === "driver_license_expiry"
+    ) {
       d[k] = row[k] ? String(row[k]).slice(0, 10) : "";
       continue;
     }
@@ -114,10 +137,13 @@ export function detailsFromVehicleRow(row = {}) {
     }
     d[k] = row[k] != null ? String(row[k]) : "";
   }
-  // Induction date always defaults to today when empty
   if (!d.registration_date) {
     d.registration_date = new Date().toISOString().slice(0, 10);
   }
+  // Map legacy stored codes for display
+  if (d.ownership === "OWNER") d.ownership = "OWN";
+  if (d.ownership === "SUB_VENDOR") d.ownership = "ATTACHED";
+  if (d.ownership === "CONTRACTUAL") d.ownership = "DCO";
   return d;
 }
 
@@ -130,7 +156,6 @@ export function detailsPayload(form) {
   let driverName = nullIfEmpty(form.driver_name);
   let driverPhone = nullIfEmpty(form.driver_phone);
 
-  // Driver/Owner: same person
   if (ownership === "DRIVER_OWNER") {
     driverName = ownerName;
     driverPhone = ownerPhone;
@@ -142,6 +167,10 @@ export function detailsPayload(form) {
     owner_phone: ownerPhone,
     driver_name: driverName,
     driver_phone: driverPhone,
+    driver_license_number: nullIfEmpty(form.driver_license_number),
+    driver_license_expiry: nullIfEmpty(form.driver_license_expiry),
+    driver_emergency_phone: nullIfEmpty(form.driver_emergency_phone),
+    driver_blood_group: nullIfEmpty(form.driver_blood_group),
     fuel_type: nullIfEmpty(form.fuel_type),
     seating_capacity:
       form.seating_capacity === "" || form.seating_capacity == null
@@ -190,15 +219,23 @@ export function fuelLabel(code) {
 }
 
 export function ownershipLabel(code) {
-  const legacy = { OWN: "Owner", DCO: "Sub-Vendor", ATTACHED: "Sub-Vendor" };
+  const legacy = { OWNER: "OWN", SUB_VENDOR: "Attached", CONTRACTUAL: "DCO" };
   if (legacy[code]) return legacy[code];
   return OWNERSHIP_OPTIONS.find((o) => o.value === code)?.label || code || "—";
 }
 
 export function accountSectionTitle(ownership) {
   if (ownership === "DRIVER_OWNER") return "Driver/Owner account details";
-  if (ownership === "OWNER") return "Owner account details";
-  if (ownership === "SUB_VENDOR") return "Sub-vendor account details";
-  if (ownership === "CONTRACTUAL") return "Contractual account details";
+  if (ownership === "OWN" || ownership === "OWNER") return "Owner account details";
+  if (ownership === "ATTACHED" || ownership === "SUB_VENDOR") return "Attached / party account details";
+  if (ownership === "DCO" || ownership === "CONTRACTUAL") return "DCO account details";
   return "Account details";
+}
+
+export function isDriverOwnerMode(ownership) {
+  return ownership === "DRIVER_OWNER";
+}
+
+export function showsPartyContact(ownership) {
+  return ownership === "ATTACHED" || ownership === "DCO" || ownership === "SUB_VENDOR" || ownership === "CONTRACTUAL";
 }

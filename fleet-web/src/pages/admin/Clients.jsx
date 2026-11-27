@@ -227,9 +227,11 @@ export default function AdminClients() {
       />
       <input
         className="border rounded-lg px-3 py-2"
-        placeholder="Site phone"
+        placeholder="Site phone (10 digits)"
         value={value.phone}
-        onChange={(e) => setValue({ ...value, phone: e.target.value })}
+        inputMode="numeric"
+        maxLength={10}
+        onChange={(e) => setValue({ ...value, phone: e.target.value.replace(/\D/g, "").slice(0, 10) })}
       />
       <input
         className="border rounded-lg px-3 py-2 md:col-span-2"
@@ -305,9 +307,13 @@ export default function AdminClients() {
       />
       <input
         className="border rounded-lg px-3 py-2"
-        placeholder="Site manager phone"
+        placeholder="Site manager phone (10 digits)"
         value={value.sm_phone}
-        onChange={(e) => setValue({ ...value, sm_phone: e.target.value })}
+        inputMode="numeric"
+        maxLength={10}
+        onChange={(e) =>
+          setValue({ ...value, sm_phone: e.target.value.replace(/\D/g, "").slice(0, 10) })
+        }
       />
       <input
         className="border rounded-lg px-3 py-2"

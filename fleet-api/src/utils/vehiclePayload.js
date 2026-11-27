@@ -56,11 +56,23 @@ export async function resolveGpsVendor(body, existing = {}, gpsInstalled) {
   return { gps_vendor_id: null, gps_vendor: gpsVendor };
 }
 
+const PHONE_FIELDS = new Set([
+  "owner_phone",
+  "driver_phone",
+  "sub_vendor_phone",
+  "contractual_phone",
+  "driver_emergency_phone",
+]);
+
 const VEHICLE_STRING_FIELDS = [
   "owner_name",
   "owner_phone",
   "driver_name",
   "driver_phone",
+  "driver_license_number",
+  "driver_license_expiry",
+  "driver_emergency_phone",
+  "driver_blood_group",
   "ownership",
   "make_model",
   "fuel_type",
@@ -89,6 +101,7 @@ const VEHICLE_STRING_FIELDS = [
   "notes",
 ];
 
+/** Core columns used by existing INSERT/UPDATE placeholders (unchanged count). */
 export const VEHICLE_INSERT_COLS = `owner_name, owner_phone, driver_name, driver_phone, ownership, make_model, vehicle_type_id, fuel_type,
   seating_capacity, registration_date, registered_date, manufacture_year, attach_date, sub_vendor, sub_vendor_phone,
   contractual_name, contractual_phone, account_holder_name, account_number, account_ifsc, account_bank_name,
@@ -136,12 +149,37 @@ export function vehicleFieldValues(f, typeRes) {
   ];
 }
 
+/** Persist driver-license / emergency fields added in migration 014. */
+export async function persistDriverExtraFields(execute, vehicleId, f) {
+  await execute(
+    `UPDATE vehicles SET
+      driver_license_number=?, driver_license_expiry=?,
+      driver_emergency_phone=?, driver_blood_group=?
+     WHERE id=?`,
+    [
+      f.driver_license_number ?? null,
+      f.driver_license_expiry ?? null,
+      f.driver_emergency_phone ?? null,
+      f.driver_blood_group ?? null,
+      vehicleId,
+    ]
+  );
+}
+
+function digits10(v) {
+  return String(v ?? "")
+    .replace(/\D/g, "")
+    .slice(0, 10);
+}
+
+/** Store product ownership codes: DRIVER_OWNER | OWN | ATTACHED | DCO */
 function normalizeOwnershipMode(raw) {
   const v = String(raw || "").trim().toUpperCase();
   if (!v) return null;
-  if (v === "OWN") return "OWNER";
-  if (v === "DCO" || v === "ATTACHED") return "SUB_VENDOR";
-  if (["DRIVER_OWNER", "OWNER", "SUB_VENDOR", "CONTRACTUAL"].includes(v)) return v;
+  if (v === "OWNER") return "OWN";
+  if (v === "SUB_VENDOR") return "ATTACHED";
+  if (v === "CONTRACTUAL") return "DCO";
+  if (["DRIVER_OWNER", "OWN", "ATTACHED", "DCO"].includes(v)) return v;
   return v;
 }
 
@@ -151,6 +189,10 @@ export function pickVehicleFields(body, existing = {}) {
     owner_phone: existing.owner_phone ?? null,
     driver_name: existing.driver_name ?? null,
     driver_phone: existing.driver_phone ?? null,
+    driver_license_number: existing.driver_license_number ?? null,
+    driver_license_expiry: existing.driver_license_expiry ?? null,
+    driver_emergency_phone: existing.driver_emergency_phone ?? null,
+    driver_blood_group: existing.driver_blood_group ?? null,
     ownership: existing.ownership ?? null,
     make_model: existing.make_model ?? null,
     fuel_type: existing.fuel_type ?? null,
@@ -179,7 +221,6 @@ export function pickVehicleFields(body, existing = {}) {
     puc_expiry: existing.puc_expiry ?? null,
     tax_expiry: existing.tax_expiry ?? null,
     permit_expiry: existing.permit_expiry ?? null,
-    // Form 42/47 removed from product UI (same as Permit); keep column nullable for old rows
     form_42_47_expiry: null,
     form_49_expiry: existing.form_49_expiry ?? null,
     notes: existing.notes ?? null,
@@ -188,7 +229,9 @@ export function pickVehicleFields(body, existing = {}) {
   for (const k of VEHICLE_STRING_FIELDS) {
     if (Object.prototype.hasOwnProperty.call(body, k)) {
       const v = body[k];
-      out[k] = v === "" || v == null ? null : String(v);
+      if (v === "" || v == null) out[k] = null;
+      else if (PHONE_FIELDS.has(k)) out[k] = digits10(v) || null;
+      else out[k] = String(v);
     }
   }
   if (Object.prototype.hasOwnProperty.call(body, "ownership") || out.ownership) {

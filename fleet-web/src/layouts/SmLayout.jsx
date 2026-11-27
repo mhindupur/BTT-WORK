@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from "react-router-dom";
 import BrandMark from "../components/BrandMark";
 import { useAuth } from "../authContext";
+import { LayoutChromeProvider, useLayoutChrome } from "../layoutChrome";
 
 const iconCls = "w-[18px] h-[18px] shrink-0 opacity-90";
 
@@ -92,33 +93,54 @@ const linkCls = ({ isActive }) =>
       : "text-white/90 hover:bg-white/10 hover:text-white active:bg-white/20"
   }`;
 
-export default function SmLayout() {
+function SmShell() {
   const { user, logout } = useAuth();
+  const { sidebarCollapsed, toggleSidebar } = useLayoutChrome();
   return (
     <div className="h-[100dvh] min-h-0 flex flex-col md:flex-row bg-slate-50 md:bg-white overflow-hidden">
-      <aside className="w-full md:w-60 bg-btt-greenDark text-white flex flex-col md:shrink-0 md:h-full border-b md:border-b-0 md:border-r border-white/10 shadow-sm md:shadow-none">
+      <aside
+        className={`w-full bg-btt-greenDark text-white flex flex-col md:shrink-0 md:h-full border-b md:border-b-0 md:border-r border-white/10 shadow-sm md:shadow-none transition-[width] ${
+          sidebarCollapsed ? "md:w-14" : "md:w-60"
+        }`}
+      >
         <div className="px-3 py-2 md:p-3 border-b border-white/10 flex items-center justify-between gap-2 min-h-[52px] shrink-0 bg-white">
-          <div className="min-w-0">
+          <div className={`min-w-0 ${sidebarCollapsed ? "md:hidden" : ""}`}>
             <BrandMark variant="compact" />
             <div className="text-[11px] font-semibold text-btt-greenDark">Site Manager</div>
           </div>
+          <button
+            type="button"
+            className="hidden md:inline-flex px-2 py-1 rounded border text-[11px] font-semibold text-btt-greenDark"
+            onClick={toggleSidebar}
+            title={sidebarCollapsed ? "Expand menu" : "Hide menu"}
+          >
+            {sidebarCollapsed ? "»" : "«"}
+          </button>
           <span className="md:hidden text-xs font-normal text-slate-600 truncate max-w-[40%]" title={user?.full_name}>
             {user?.full_name}
           </span>
         </div>
-        <nav className="p-2 flex flex-row md:flex-col gap-1 overflow-x-auto md:overflow-y-auto md:flex-1 overscroll-contain [-webkit-overflow-scrolling:touch] min-h-0">
+        <nav
+          className={`p-2 flex flex-row md:flex-col gap-1 overflow-x-auto md:overflow-y-auto md:flex-1 overscroll-contain [-webkit-overflow-scrolling:touch] min-h-0 ${
+            sidebarCollapsed ? "md:items-center" : ""
+          }`}
+        >
           {NAV.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.end} className={linkCls}>
+            <NavLink key={item.to} to={item.to} end={item.end} className={linkCls} title={item.label}>
               {item.icon}
-              <span>{item.label}</span>
+              <span className={sidebarCollapsed ? "md:hidden" : ""}>{item.label}</span>
             </NavLink>
           ))}
         </nav>
-        <div className="hidden md:block shrink-0 p-4 text-xs border-t border-white/10 bg-btt-greenDark">
-          <div className="truncate opacity-90 font-medium">{user?.full_name}</div>
-          <div className="truncate opacity-70 mt-0.5">{user?.email}</div>
+        <div className={`hidden md:block shrink-0 p-4 text-xs border-t border-white/10 bg-btt-greenDark ${sidebarCollapsed ? "md:px-2" : ""}`}>
+          {!sidebarCollapsed ? (
+            <>
+              <div className="truncate opacity-90 font-medium">{user?.full_name}</div>
+              <div className="truncate opacity-70 mt-0.5">{user?.email}</div>
+            </>
+          ) : null}
           <button type="button" onClick={logout} className="mt-2 text-btt-mist hover:underline text-left w-full py-1">
-            Log out
+            {sidebarCollapsed ? "⎋" : "Log out"}
           </button>
         </div>
         <div className="md:hidden shrink-0 px-2 py-2 border-t border-white/10 flex items-center justify-between gap-2">
@@ -136,5 +158,13 @@ export default function SmLayout() {
         <Outlet />
       </main>
     </div>
+  );
+}
+
+export default function SmLayout() {
+  return (
+    <LayoutChromeProvider>
+      <SmShell />
+    </LayoutChromeProvider>
   );
 }

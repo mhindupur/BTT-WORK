@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import api from "../../api";
 import DocUploadCard from "../../components/DocUploadCard";
 import ListToolbar from "../../components/ListToolbar";
+import ResizableSplit from "../../components/ResizableSplit";
 import { RcBookPreviewPanel, RcBookUploadField } from "../../components/RcBookPanel";
 import VehicleInfoFields from "../../components/VehicleInfoFields";
 import {
   detailsPayload,
   emptyVehicleDetails,
 } from "../../constants/vehicleFields";
+import { useLayoutChrome } from "../../layoutChrome";
 import { downloadExcel, excelStamp } from "../../utils/exportExcel";
 import { isExpiryAfterToday } from "../../utils/dateRules";
 import { formatRegInput, isSlaExceeded, normalizeVehicleRegistration } from "../../utils/vehicleReg";
@@ -66,11 +68,13 @@ function matchesSearch(r, q) {
 }
 
 export default function SmVehicles() {
+  const { setSidebarCollapsed } = useLayoutChrome();
   const [rows, setRows] = useState([]);
   const [form, setForm] = useState(() => emptyForm());
   const [showAdd, setShowAdd] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [docs, setDocs] = useState([]);
+  const [docHistory, setDocHistory] = useState([]);
   const [expiryByType, setExpiryByType] = useState({});
   const [uploadingType, setUploadingType] = useState(null);
   const [docStep, setDocStep] = useState(0);
@@ -80,6 +84,7 @@ export default function SmVehicles() {
   const [search, setSearch] = useState("");
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
+  const [reactivateOffer, setReactivateOffer] = useState(null);
 
   const activeSections = useMemo(
     () => (includeOptional ? [...PRIMARY_DOC_SECTIONS, ...OPTIONAL_DOC_SECTIONS] : PRIMARY_DOC_SECTIONS),
@@ -93,10 +98,15 @@ export default function SmVehicles() {
   async function loadDocs(id) {
     if (!id) {
       setDocs([]);
+      setDocHistory([]);
       return;
     }
-    const { data } = await api.get(`/sm/vehicles/${id}/documents`);
-    setDocs(data);
+    const [cur, hist] = await Promise.all([
+      api.get(`/sm/vehicles/${id}/documents`),
+      api.get(`/sm/vehicles/${id}/documents`, { params: { history: 1 } }),
+    ]);
+    setDocs(cur.data);
+    setDocHistory(hist.data);
   }
 
   useEffect(() => {
@@ -188,12 +198,20 @@ export default function SmVehicles() {
   function resetAddForm() {
     setForm(emptyForm());
     setShowAdd(false);
+    setReactivateOffer(null);
+    setSidebarCollapsed(false);
   }
+
+  useEffect(() => {
+    setSidebarCollapsed(showAdd);
+    return () => setSidebarCollapsed(false);
+  }, [showAdd, setSidebarCollapsed]);
 
   async function create(e) {
     e.preventDefault();
     setErr("");
     setMsg("");
+    setReactivateOffer(null);
     try {
       const reg = normalizeVehicleRegistration(form.registration_number);
       if (!reg) {
@@ -205,7 +223,6 @@ export default function SmVehicles() {
         vehicle_type_id: form.vehicle_type_id === "" ? null : Number(form.vehicle_type_id),
         ...detailsPayload(form),
       });
-      // If RC was selected during add, upload it immediately for the approval packet
       if (form.rc_file && data?.id) {
         const fd = new FormData();
         fd.append("file", form.rc_file);
@@ -219,9 +236,43 @@ export default function SmVehicles() {
       setMsg(`Vehicle ${data.registration_number} saved. Upload remaining documents below.`);
       setForm(emptyForm());
       setShowAdd(false);
+      setSidebarCollapsed(false);
       setSelectedId(data.id);
       setDocStep(0);
       await load();
+    } catch (ex) {
+      const data = ex.response?.data;
+      if (data?.can_reactivate && data?.inactive_vehicle_id) {
+        setReactivateOffer(data);
+        setErr(data.error || "Inactive vehicle found — you can re-register it.");
+        return;
+      }
+      setErr(data?.error || ex.message);
+    }
+  }
+
+  async function confirmReactivate(restoreValid) {
+    if (!reactivateOffer?.inactive_vehicle_id) return;
+    setErr("");
+    setMsg("");
+    try {
+      const { data } = await api.post(`/sm/vehicles/${reactivateOffer.inactive_vehicle_id}/reactivate`, {
+        ...detailsPayload(form),
+        vehicle_type_id: form.vehicle_type_id === "" ? null : Number(form.vehicle_type_id),
+        restore_valid_docs: Boolean(restoreValid),
+        restore_doc_ids: restoreValid
+          ? (reactivateOffer.reusable_documents || []).map((d) => d.id)
+          : [],
+      });
+      setMsg(data.message || `Vehicle ${data.registration_number} re-activated for review.`);
+      setReactivateOffer(null);
+      setForm(emptyForm());
+      setShowAdd(false);
+      setSidebarCollapsed(false);
+      setSelectedId(data.id);
+      setDocStep(0);
+      await load();
+      await loadDocs(data.id);
     } catch (ex) {
       setErr(ex.response?.data?.error || ex.message);
     }
@@ -413,9 +464,37 @@ export default function SmVehicles() {
           onExpiryChange={(v) => saveDocExpiry(currentSection.type, v)}
           onUpload={(file) => uploadForType(currentSection, file)}
           onRemove={removeDoc}
-          canEdit={Boolean(canEditDocs)}
+          canEdit={Boolean(canEditDocs) || selected?.approval_status === "approved"}
           busy={uploadingType === currentSection.type}
         />
+
+        {docHistory.filter((d) => d.doc_type === currentSection.type && !Number(d.is_current)).length > 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <div className="text-xs font-bold uppercase text-slate-600 mb-2">
+              Previous {currentSection.title} files
+            </div>
+            <ul className="space-y-1 text-sm">
+              {docHistory
+                .filter((d) => d.doc_type === currentSection.type && !Number(d.is_current))
+                .map((d) => (
+                  <li key={d.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="truncate text-slate-700">
+                      {d.original_filename}
+                      {d.expiry_date ? ` · exp ${String(d.expiry_date).slice(0, 10)}` : ""}
+                    </span>
+                    <a
+                      href={d.file_path}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs font-semibold text-btt-accent underline shrink-0"
+                    >
+                      Open old file
+                    </a>
+                  </li>
+                ))}
+            </ul>
+          </div>
+        ) : null}
 
         <div className="flex gap-2">
           <button
@@ -548,53 +627,93 @@ export default function SmVehicles() {
       {msg && <div className="p-3 rounded-xl bg-green-50 border border-green-200 text-sm text-green-800">{msg}</div>}
 
       {showAdd && (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start w-full">
-          <form
-            onSubmit={create}
-            className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4 shadow-sm min-w-0 w-full"
-          >
-            <h2 className="text-lg font-bold text-btt-navy">New vehicle</h2>
-            <p className="text-sm text-slate-600">
-              Step 1: vehicle details. After save, upload documents and expiry dates. Permit and vehicle
-              photo are included; Other is optional.
-            </p>
-            <RcBookUploadField value={form} onChange={setForm} />
-            <Field label="Vehicle number (Reg No) *">
-              <input
-                className="w-full border-2 border-slate-200 rounded-xl px-3 py-3 text-base uppercase font-mono"
-                placeholder="KA01MM1234"
-                value={form.registration_number}
-                onChange={(e) => setForm({ ...form, registration_number: formatRegInput(e.target.value) })}
-                required
+        <ResizableSplit
+          initialLeftPercent={40}
+          left={
+            <form
+              onSubmit={create}
+              className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4 shadow-sm min-w-0 w-full h-full"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <h2 className="text-lg font-bold text-btt-navy">New vehicle</h2>
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-btt-navy underline"
+                  onClick={() => setSidebarCollapsed((v) => !v)}
+                >
+                  Toggle left menu
+                </button>
+              </div>
+              <p className="text-sm text-slate-600">
+                Step 1: vehicle details. After save, upload documents and expiry dates. Menu is collapsed to
+                give more room for the RC preview — expand anytime.
+              </p>
+              <RcBookUploadField value={form} onChange={setForm} />
+              <Field label="Vehicle number (Reg No) *">
+                <input
+                  className="w-full border-2 border-slate-200 rounded-xl px-3 py-3 text-base uppercase font-mono"
+                  placeholder="KA01MM1234"
+                  value={form.registration_number}
+                  onChange={(e) => setForm({ ...form, registration_number: formatRegInput(e.target.value) })}
+                  required
+                />
+              </Field>
+              {reactivateOffer ? (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-sm text-amber-950">
+                  <div className="font-bold">Inactive vehicle found</div>
+                  <p>
+                    {reactivateOffer.inactive_vehicle?.registration_number} was inactive.
+                    {(reactivateOffer.reusable_documents || []).length
+                      ? ` ${reactivateOffer.reusable_documents.length} document(s) still have a valid expiry.`
+                      : " No reusable valid documents found."}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="px-3 py-2 rounded-lg bg-btt-navy text-white font-semibold"
+                      onClick={() => confirmReactivate(true)}
+                    >
+                      Re-register + fetch valid docs
+                    </button>
+                    <button
+                      type="button"
+                      className="px-3 py-2 rounded-lg border border-amber-400 bg-white font-semibold"
+                      onClick={() => confirmReactivate(false)}
+                    >
+                      Re-register without old docs
+                    </button>
+                  </div>
+                  <p className="text-xs">Re-registration always goes through admin review again.</p>
+                </div>
+              ) : null}
+              <VehicleInfoFields
+                value={form}
+                onChange={setForm}
+                vehicleTypes={vehicleTypes}
+                gpsVendors={gpsVendors}
+                showStatus={false}
+                showExpirySection={false}
               />
-            </Field>
-            <VehicleInfoFields
-              value={form}
-              onChange={setForm}
-              vehicleTypes={vehicleTypes}
-              gpsVendors={gpsVendors}
-              showStatus={false}
-              showExpirySection={false}
-            />
-            <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3">
-              Certificate expiry dates (insurance, fitness, PUC, tax, permit) are entered when you upload
-              each document.
-            </p>
-            <div className="flex flex-wrap gap-2 justify-end">
-              <button
-                type="button"
-                className="px-4 py-2.5 rounded-xl border border-slate-300 font-medium"
-                onClick={resetAddForm}
-              >
-                Cancel
-              </button>
-              <button type="submit" className="bg-btt-navy text-white rounded-xl py-2.5 px-4 font-semibold">
-                Save & upload documents
-              </button>
-            </div>
-          </form>
-          <RcBookPreviewPanel value={form} />
-        </div>
+              <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                Certificate expiry dates (insurance, fitness, PUC, tax, permit) are entered when you upload
+                each document. Older files stay in history after renewal.
+              </p>
+              <div className="flex flex-wrap gap-2 justify-end">
+                <button
+                  type="button"
+                  className="px-4 py-2.5 rounded-xl border border-slate-300 font-medium"
+                  onClick={resetAddForm}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="bg-btt-navy text-white rounded-xl py-2.5 px-4 font-semibold">
+                  Save & upload documents
+                </button>
+              </div>
+            </form>
+          }
+          right={<RcBookPreviewPanel value={form} />}
+        />
       )}
 
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">

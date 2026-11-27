@@ -1,14 +1,19 @@
 import { useEffect, useState } from "react";
 import api from "../api";
+import PhoneInput from "./PhoneInput";
 import {
   AC_TYPE_OPTIONS,
+  BLOOD_GROUP_OPTIONS,
   FUEL_TYPE_OPTIONS,
   GPS_OPTIONS,
   OWNERSHIP_OPTIONS,
   SEATING_OPTIONS,
   accountSectionTitle,
+  isDriverOwnerMode,
+  showsPartyContact,
 } from "../constants/vehicleFields";
 import { minExpiryISODate } from "../utils/dateRules";
+import { digits10 } from "../utils/phone";
 
 const inputCls = "w-full border rounded-lg px-3 py-2 bg-white";
 const labelCls = "block text-xs font-semibold text-slate-600 mb-1";
@@ -53,7 +58,6 @@ function AccountFields({ value, set, title }) {
         account_ifsc: code,
         account_bank_name: data.BANK || data.bank || data.bank_name || value.account_bank_name || "",
         account_holder_name: value.account_holder_name || "",
-        // branch/city available in response for display; bank name is primary fill
       });
       const branch = data.BRANCH || data.branch || "";
       const city = data.CITY || data.city || "";
@@ -133,7 +137,7 @@ function AccountFields({ value, set, title }) {
 
 /**
  * Fleet vehicle information fields.
- * Order: Vehicle → Driver/ownership → Banking → Technical
+ * Order: Registered date → Ownership → Owner → Type → Fuel → Chassis → Engine → Driver → …
  */
 export default function VehicleInfoFields({
   value,
@@ -150,14 +154,13 @@ export default function VehicleInfoFields({
   const gpsOn = value.gps_installed === true || value.gps_installed === 1 || value.gps_installed === "1";
   const ownership = value.ownership || "";
   const ownershipMeta = OWNERSHIP_OPTIONS.find((o) => o.value === ownership);
-  const isDriverOwner = ownership === "DRIVER_OWNER";
-  const showSeparateDriver = ownership === "OWNER" || ownership === "SUB_VENDOR" || ownership === "CONTRACTUAL";
+  const isDriverOwner = isDriverOwnerMode(ownership);
   const showOwner = Boolean(ownership);
-  const showSubVendor = ownership === "SUB_VENDOR";
-  const showContractual = ownership === "CONTRACTUAL";
+  const showSeparateDriver = Boolean(ownership);
+  const showParty = showsPartyContact(ownership);
   const showAccount = Boolean(ownership);
+  const minExpiry = minExpiryISODate();
 
-  // Induction date always today (non-editable)
   useEffect(() => {
     const today = todayISO();
     if (value.registration_date !== today) {
@@ -197,8 +200,9 @@ export default function VehicleInfoFields({
   }
 
   function onOwnerPhoneChange(phone) {
-    const patch = { owner_phone: phone };
-    if (isDriverOwner) patch.driver_phone = phone;
+    const p = digits10(phone);
+    const patch = { owner_phone: p };
+    if (isDriverOwner) patch.driver_phone = p;
     set(patch);
   }
 
@@ -224,409 +228,360 @@ export default function VehicleInfoFields({
     });
   }
 
-  const partySectionTitle =
-    !ownership || isDriverOwner
-      ? "Driver / Owner details"
-      : ownership === "SUB_VENDOR"
-        ? "Sub-vendor details"
-        : ownership === "CONTRACTUAL"
-          ? "Contractual details"
-          : "Ownership";
+  function onDlFile(file) {
+    if (!file) {
+      set({ driver_license_file: null, driver_license_preview_url: "" });
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    set({ driver_license_file: file, driver_license_preview_url: url });
+  }
 
-  const vehicleBlock = (
-    <div>
-      <div className="text-sm font-bold text-btt-navy mb-2">Vehicle information</div>
-      <div className={grid}>
-        {showVehicleType ? (
-          <Labeled label="Model / type">
+  return (
+    <div className="space-y-4 min-w-0">
+      {/* Primary vehicle block — required order */}
+      <div>
+        <div className="text-sm font-bold text-btt-navy mb-2">Vehicle information</div>
+        <div className={grid}>
+          <Labeled label="Registered date">
+            <input
+              className={inputCls}
+              type="date"
+              value={value.registered_date || ""}
+              onChange={(e) => {
+                const d = e.target.value;
+                const y = d ? Number(d.slice(0, 4)) : "";
+                set({ registered_date: d, manufacture_year: y ? String(y) : "" });
+              }}
+            />
+          </Labeled>
+
+          <div className="md:col-span-3">
+            <div className={labelCls}>Ownership *</div>
             <select
               className={inputCls}
-              value={value.vehicle_type_id || ""}
-              onChange={(e) => onVehicleTypeChange(e.target.value)}
+              value={ownership}
+              onChange={(e) => onOwnershipChange(e.target.value)}
+              required
             >
-              <option value="">Select type</option>
-              {vehicleTypes.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {typeLabel(t)}
+              <option value="">Select ownership</option>
+              {OWNERSHIP_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            {ownershipMeta?.help ? (
+              <p className="mt-1 text-[11px] text-slate-500">{ownershipMeta.help}</p>
+            ) : null}
+          </div>
+
+          {showOwner ? (
+            <>
+              <Labeled label="Owner name *">
+                <input
+                  className={inputCls}
+                  value={value.owner_name || ""}
+                  onChange={(e) => onOwnerNameChange(e.target.value)}
+                  placeholder="Owner full name"
+                  required
+                />
+              </Labeled>
+              <Labeled label="Owner contact number *">
+                <PhoneInput
+                  value={value.owner_phone || ""}
+                  onChange={onOwnerPhoneChange}
+                  className={inputCls}
+                  required
+                />
+              </Labeled>
+            </>
+          ) : null}
+
+          {showVehicleType ? (
+            <Labeled label="Vehicle type">
+              <select
+                className={inputCls}
+                value={value.vehicle_type_id || ""}
+                onChange={(e) => onVehicleTypeChange(e.target.value)}
+              >
+                <option value="">Select type</option>
+                {vehicleTypes.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {typeLabel(t)}
+                  </option>
+                ))}
+              </select>
+            </Labeled>
+          ) : null}
+
+          <Labeled label="Fuel type">
+            <select
+              className={inputCls}
+              value={value.fuel_type || ""}
+              onChange={(e) => set({ fuel_type: e.target.value })}
+            >
+              <option value="">Select</option>
+              {FUEL_TYPE_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
                 </option>
               ))}
             </select>
           </Labeled>
-        ) : null}
-        <Labeled label="Registered date">
-          <input
-            className={inputCls}
-            type="date"
-            value={value.registered_date || ""}
-            onChange={(e) => {
-              const d = e.target.value;
-              const y = d ? Number(d.slice(0, 4)) : "";
-              set({ registered_date: d, manufacture_year: y ? String(y) : "" });
-            }}
-          />
-        </Labeled>
-        <Labeled label="Fuel type">
-          <select
-            className={inputCls}
-            value={value.fuel_type || ""}
-            onChange={(e) => set({ fuel_type: e.target.value })}
-          >
-            <option value="">Select</option>
-            {FUEL_TYPE_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </Labeled>
-        <Labeled label="No. of passengers">
-          <select
-            className={inputCls}
-            value={value.seating_capacity || ""}
-            onChange={(e) => set({ seating_capacity: e.target.value })}
-          >
-            <option value="">Select</option>
-            {SEATING_OPTIONS.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </Labeled>
-        <Labeled label="Induction date" hint="Set to today and locked">
-          <input
-            className={`${inputCls} bg-slate-100 text-slate-600`}
-            type="date"
-            value={value.registration_date || todayISO()}
-            readOnly
-            disabled
-          />
-        </Labeled>
-        <Labeled label="AC / Non-AC">
-          <select
-            className={inputCls}
-            value={value.ac_type || "AC"}
-            onChange={(e) => set({ ac_type: e.target.value })}
-          >
-            {AC_TYPE_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </Labeled>
-        <Labeled label="Attach date">
-          <input
-            className={inputCls}
-            type="date"
-            value={value.attach_date || ""}
-            onChange={(e) => set({ attach_date: e.target.value })}
-          />
-        </Labeled>
-        <Labeled label="Engine number">
-          <input
-            className={`${inputCls} font-mono uppercase`}
-            value={value.engine_number || ""}
-            onChange={(e) => set({ engine_number: e.target.value.toUpperCase() })}
-            placeholder="From RC preview"
-          />
-        </Labeled>
-        <Labeled label="Chassis number">
-          <input
-            className={`${inputCls} font-mono uppercase`}
-            value={value.chassis_number || ""}
-            onChange={(e) => set({ chassis_number: e.target.value.toUpperCase() })}
-            placeholder="From RC preview"
-          />
-        </Labeled>
-        <Labeled label="GPS">
-          <select className={inputCls} value={gpsOn ? "1" : "0"} onChange={(e) => onGpsChange(e.target.value)}>
-            {GPS_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </Labeled>
-        <Labeled label="GPS IMEI no">
-          <input
-            className={`${inputCls} font-mono`}
-            value={value.gps_imei || ""}
-            onChange={(e) => set({ gps_imei: e.target.value })}
-            disabled={!gpsOn}
-          />
-        </Labeled>
-        <Labeled label="GPS type / vendor">
-          <select
-            className={inputCls}
-            value={value.gps_vendor_id || ""}
-            onChange={(e) => onGpsVendorChange(e.target.value)}
-            disabled={!gpsOn}
-          >
-            <option value="">Select GPS type</option>
-            {gpsVendors.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name}
-              </option>
-            ))}
-          </select>
-        </Labeled>
-        {showStatus ? (
-          <Labeled label="Status (active)">
-            <select
-              className={inputCls}
-              value={value.is_active === false || value.is_active === 0 || value.is_active === "0" ? "0" : "1"}
-              onChange={(e) => set({ is_active: e.target.value === "1" })}
-            >
-              <option value="1">Active (A)</option>
-              <option value="0">Inactive</option>
-            </select>
+
+          <Labeled label="Chassis number">
+            <input
+              className={`${inputCls} font-mono uppercase`}
+              value={value.chassis_number || ""}
+              onChange={(e) => set({ chassis_number: e.target.value.toUpperCase() })}
+              placeholder="From RC preview"
+            />
           </Labeled>
-        ) : null}
-      </div>
-    </div>
-  );
 
-  const driverBlock = (
-    <>
-      <div>
-        <div className="text-sm font-bold text-btt-navy mb-2">{partySectionTitle}</div>
-        <div className="mb-3">
-          <div className={labelCls}>Ownership type *</div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2" role="radiogroup" aria-label="Ownership type">
-            {OWNERSHIP_OPTIONS.map((o) => {
-              const selected = ownership === o.value;
-              return (
-                <label
-                  key={o.value}
-                  className={`flex items-center gap-2 rounded-lg border px-3 py-2.5 cursor-pointer transition select-none ${
-                    selected
-                      ? "border-btt-green bg-btt-green/10 ring-1 ring-btt-green text-btt-navy"
-                      : "border-slate-200 bg-white hover:border-btt-accent/50 text-slate-700"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="vehicle-ownership"
-                    className="h-4 w-4 accent-btt-green shrink-0"
-                    value={o.value}
-                    checked={selected}
-                    onChange={() => onOwnershipChange(o.value)}
-                    required
-                  />
-                  <span className="text-sm font-semibold leading-tight">{o.label}</span>
-                </label>
-              );
-            })}
-          </div>
-          {ownershipMeta?.help ? (
-            <p className="mt-2 text-[11px] text-slate-500">{ownershipMeta.help}</p>
-          ) : (
-            <p className="mt-2 text-[11px] text-slate-500">
-              Select one ownership type. Matching name, mobile, and account fields appear below.
-            </p>
-          )}
+          <Labeled label="Engine number">
+            <input
+              className={`${inputCls} font-mono uppercase`}
+              value={value.engine_number || ""}
+              onChange={(e) => set({ engine_number: e.target.value.toUpperCase() })}
+              placeholder="From RC preview"
+            />
+          </Labeled>
         </div>
-
-        {isDriverOwner ? (
-          <div className={grid}>
-            <Labeled label="Full name *">
-              <input
-                className={inputCls}
-                value={value.owner_name || ""}
-                onChange={(e) => onOwnerNameChange(e.target.value)}
-                placeholder="Full name"
-              />
-            </Labeled>
-            <Labeled label="Mobile number *">
-              <input
-                className={inputCls}
-                value={value.owner_phone || ""}
-                onChange={(e) => onOwnerPhoneChange(e.target.value)}
-                placeholder="Mobile"
-                inputMode="numeric"
-              />
-            </Labeled>
-          </div>
-        ) : null}
       </div>
 
+      {/* Driver information */}
       {showSeparateDriver ? (
         <div>
-          <div className="text-sm font-bold text-btt-navy mb-2">Driver details</div>
+          <div className="text-sm font-bold text-btt-navy mb-2">Driver information</div>
+          {isDriverOwner ? (
+            <p className="text-xs text-slate-500 mb-2">
+              Driver/Owner selected — name and contact are copied from owner details.
+            </p>
+          ) : null}
           <div className={grid}>
-            <Labeled label="Driver full name *">
+            <Labeled label="Driver name *">
               <input
                 className={inputCls}
                 value={value.driver_name || ""}
                 onChange={(e) => set({ driver_name: e.target.value })}
                 placeholder="Driver full name"
+                readOnly={isDriverOwner}
+                required
               />
             </Labeled>
-            <Labeled label="Driver mobile *">
-              <input
-                className={inputCls}
+            <Labeled label="Driver contact number *">
+              <PhoneInput
                 value={value.driver_phone || ""}
-                onChange={(e) => set({ driver_phone: e.target.value })}
-                placeholder="Mobile"
-                inputMode="numeric"
+                onChange={(v) => set({ driver_phone: v })}
+                className={inputCls}
+                disabled={isDriverOwner}
+                required
               />
+            </Labeled>
+            <Labeled label="Driving license (file)">
+              <input
+                className={inputCls}
+                type="file"
+                accept="image/*,application/pdf"
+                onChange={(e) => onDlFile(e.target.files?.[0] || null)}
+              />
+            </Labeled>
+            <Labeled label="DL number">
+              <input
+                className={`${inputCls} font-mono uppercase`}
+                value={value.driver_license_number || ""}
+                onChange={(e) =>
+                  set({ driver_license_number: e.target.value.toUpperCase().replace(/\s/g, "") })
+                }
+                placeholder="DL number"
+              />
+            </Labeled>
+            <Labeled label="DL expiry">
+              <input
+                className={inputCls}
+                type="date"
+                min={minExpiry}
+                value={value.driver_license_expiry || ""}
+                onChange={(e) => set({ driver_license_expiry: e.target.value })}
+              />
+            </Labeled>
+            <Labeled label="Emergency contact number">
+              <PhoneInput
+                value={value.driver_emergency_phone || ""}
+                onChange={(v) => set({ driver_emergency_phone: v })}
+                className={inputCls}
+              />
+            </Labeled>
+            <Labeled label="Blood group">
+              <select
+                className={inputCls}
+                value={value.driver_blood_group || ""}
+                onChange={(e) => set({ driver_blood_group: e.target.value })}
+              >
+                <option value="">Select</option>
+                {BLOOD_GROUP_OPTIONS.map((bg) => (
+                  <option key={bg} value={bg}>
+                    {bg}
+                  </option>
+                ))}
+              </select>
             </Labeled>
           </div>
         </div>
       ) : null}
 
-      {showOwner && !isDriverOwner ? (
+      {showParty ? (
         <div>
-          <div className="text-sm font-bold text-btt-navy mb-2">Owner details</div>
-          <div className={grid}>
-            <Labeled label="Owner full name *">
-              <input
-                className={inputCls}
-                value={value.owner_name || ""}
-                onChange={(e) => onOwnerNameChange(e.target.value)}
-                placeholder="Full name"
-              />
-            </Labeled>
-            <Labeled label="Owner mobile *">
-              <input
-                className={inputCls}
-                value={value.owner_phone || ""}
-                onChange={(e) => onOwnerPhoneChange(e.target.value)}
-                placeholder="Mobile"
-                inputMode="numeric"
-              />
-            </Labeled>
+          <div className="text-sm font-bold text-btt-navy mb-2">
+            {ownership === "DCO" ? "DCO contact" : "Attached party contact"}
           </div>
-        </div>
-      ) : null}
-
-      {showSubVendor ? (
-        <div>
-          <div className="text-sm font-bold text-btt-navy mb-2">Sub-vendor contact</div>
           <div className={grid}>
-            <Labeled label="Sub-vendor full name *">
+            <Labeled label="Party full name">
               <input
                 className={inputCls}
                 value={value.sub_vendor || ""}
                 onChange={(e) => set({ sub_vendor: e.target.value })}
-                placeholder="Sub-vendor name"
+                placeholder="Name"
               />
             </Labeled>
-            <Labeled label="Sub-vendor mobile *">
-              <input
-                className={inputCls}
+            <Labeled label="Party mobile">
+              <PhoneInput
                 value={value.sub_vendor_phone || ""}
-                onChange={(e) => set({ sub_vendor_phone: e.target.value })}
-                placeholder="Mobile"
-                inputMode="numeric"
+                onChange={(v) => set({ sub_vendor_phone: v })}
+                className={inputCls}
               />
             </Labeled>
           </div>
         </div>
       ) : null}
 
-      {showContractual ? (
-        <div>
-          <div className="text-sm font-bold text-btt-navy mb-2">Contractual contact</div>
-          <div className={grid}>
-            <Labeled label="Contractual full name *">
-              <input
-                className={inputCls}
-                value={value.contractual_name || ""}
-                onChange={(e) => set({ contractual_name: e.target.value })}
-                placeholder="Contractual party name"
-              />
-            </Labeled>
-            <Labeled label="Contractual mobile *">
-              <input
-                className={inputCls}
-                value={value.contractual_phone || ""}
-                onChange={(e) => set({ contractual_phone: e.target.value })}
-                placeholder="Mobile"
-                inputMode="numeric"
-              />
-            </Labeled>
-          </div>
-        </div>
+      {showAccount ? (
+        <AccountFields value={value} set={set} title={accountSectionTitle(ownership)} />
       ) : null}
-    </>
-  );
 
-  const bankingBlock = showAccount ? (
-    <AccountFields value={value} set={set} title={accountSectionTitle(ownership)} />
-  ) : null;
-
-  const minExpiry = minExpiryISODate();
-  const expiryBlock = showExpirySection ? (
-    <div>
-      <div className="text-sm font-bold text-btt-navy mb-2">Certificate & permit expiry</div>
-      <p className="text-xs text-slate-500 mb-2">Expiry dates must be after today.</p>
-      <div className={grid}>
-        <Labeled label="Insurance expiry">
-          <input
-            className={inputCls}
-            type="date"
-            min={minExpiry}
-            value={value.insurance_expiry || ""}
-            onChange={(e) => set({ insurance_expiry: e.target.value })}
-          />
-        </Labeled>
-        <Labeled label="Fitness certificate expiry">
-          <input
-            className={inputCls}
-            type="date"
-            min={minExpiry}
-            value={value.fitness_expiry || ""}
-            onChange={(e) => set({ fitness_expiry: e.target.value })}
-          />
-        </Labeled>
-        <Labeled label="Pollution certificate expiry">
-          <input
-            className={inputCls}
-            type="date"
-            min={minExpiry}
-            value={value.puc_expiry || ""}
-            onChange={(e) => set({ puc_expiry: e.target.value })}
-          />
-        </Labeled>
-        <Labeled label="49 expiry">
-          <input
-            className={inputCls}
-            type="date"
-            min={minExpiry}
-            value={value.form_49_expiry || ""}
-            onChange={(e) => set({ form_49_expiry: e.target.value })}
-          />
-        </Labeled>
-        <Labeled label="Tax expiry">
-          <input
-            className={inputCls}
-            type="date"
-            min={minExpiry}
-            value={value.tax_expiry || ""}
-            onChange={(e) => set({ tax_expiry: e.target.value })}
-          />
-        </Labeled>
-        <Labeled label="Permit expiry">
-          <input
-            className={inputCls}
-            type="date"
-            min={minExpiry}
-            value={value.permit_expiry || ""}
-            onChange={(e) => set({ permit_expiry: e.target.value })}
-          />
-        </Labeled>
+      {/* Secondary vehicle details */}
+      <div>
+        <div className="text-sm font-bold text-btt-navy mb-2">Additional vehicle details</div>
+        <div className={grid}>
+          <Labeled label="No. of passengers">
+            <select
+              className={inputCls}
+              value={value.seating_capacity || ""}
+              onChange={(e) => set({ seating_capacity: e.target.value })}
+            >
+              <option value="">Select</option>
+              {SEATING_OPTIONS.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </Labeled>
+          <Labeled label="Induction date" hint="Set to today and locked">
+            <input
+              className={`${inputCls} bg-slate-100 text-slate-600`}
+              type="date"
+              value={value.registration_date || todayISO()}
+              readOnly
+              disabled
+            />
+          </Labeled>
+          <Labeled label="AC / Non-AC">
+            <select
+              className={inputCls}
+              value={value.ac_type || "AC"}
+              onChange={(e) => set({ ac_type: e.target.value })}
+            >
+              {AC_TYPE_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </Labeled>
+          <Labeled label="Attach date">
+            <input
+              className={inputCls}
+              type="date"
+              value={value.attach_date || ""}
+              onChange={(e) => set({ attach_date: e.target.value })}
+            />
+          </Labeled>
+          <Labeled label="GPS">
+            <select className={inputCls} value={gpsOn ? "1" : "0"} onChange={(e) => onGpsChange(e.target.value)}>
+              {GPS_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </Labeled>
+          <Labeled label="GPS IMEI no">
+            <input
+              className={`${inputCls} font-mono`}
+              value={value.gps_imei || ""}
+              onChange={(e) => set({ gps_imei: e.target.value })}
+              disabled={!gpsOn}
+            />
+          </Labeled>
+          <Labeled label="GPS type / vendor">
+            <select
+              className={inputCls}
+              value={value.gps_vendor_id || ""}
+              onChange={(e) => onGpsVendorChange(e.target.value)}
+              disabled={!gpsOn}
+            >
+              <option value="">Select GPS type</option>
+              {gpsVendors.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name}
+                </option>
+              ))}
+            </select>
+          </Labeled>
+          {showStatus ? (
+            <Labeled label="Status (active)">
+              <select
+                className={inputCls}
+                value={value.is_active === false || value.is_active === 0 || value.is_active === "0" ? "0" : "1"}
+                onChange={(e) => set({ is_active: e.target.value === "1" })}
+              >
+                <option value="1">Active (A)</option>
+                <option value="0">Inactive</option>
+              </select>
+            </Labeled>
+          ) : null}
+        </div>
       </div>
-    </div>
-  ) : null;
 
-  return (
-    <div className="space-y-4 min-w-0">
-      {vehicleBlock}
-      {driverBlock}
-      {bankingBlock}
-      {expiryBlock}
+      {showExpirySection ? (
+        <div>
+          <div className="text-sm font-bold text-btt-navy mb-2">Certificate & permit expiry</div>
+          <p className="text-xs text-slate-500 mb-2">Expiry dates must be after today.</p>
+          <div className={grid}>
+            {[
+              ["insurance_expiry", "Insurance expiry"],
+              ["fitness_expiry", "Fitness certificate expiry"],
+              ["puc_expiry", "Pollution certificate expiry"],
+              ["form_49_expiry", "49 expiry"],
+              ["tax_expiry", "Tax expiry"],
+              ["permit_expiry", "Permit expiry"],
+            ].map(([key, label]) => (
+              <Labeled key={key} label={label}>
+                <input
+                  className={inputCls}
+                  type="date"
+                  min={minExpiry}
+                  value={value[key] || ""}
+                  onChange={(e) => set({ [key]: e.target.value })}
+                />
+              </Labeled>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       <Labeled label="Notes (optional)">
         <input
           className={inputCls}

@@ -113,7 +113,8 @@ export default function Login() {
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700">
               <strong className="text-slate-800">Site managers:</strong> sign in with{" "}
               <strong>Site code + password</strong> (alphanumeric site code). Admin / Account Manager use email.
-              Admin sign-in also requires a WhatsApp OTP when a phone is configured.
+              Admin sign-in also requires a WhatsApp OTP when a phone is configured. Account managers use
+              email + password and open Reports under /am/reports.
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700">Email or Site code</label>

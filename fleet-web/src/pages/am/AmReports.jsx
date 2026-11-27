@@ -143,14 +143,32 @@ export default function AmReports() {
   ];
 
   return (
-    <div className="space-y-6 max-w-3xl">
+    <div className="space-y-6 max-w-5xl">
       <div>
         <h1 className="text-2xl font-bold text-btt-navy">Reports</h1>
         <p className="text-sm text-slate-600 mt-1">
-          Download Excel reports for your assigned sites. Data is view-only.
+          View and download Excel reports for your assigned sites. Sign in as Account Manager → Reports
+          in the left menu. Data is view-only.
         </p>
       </div>
       {err && <p className="text-sm text-red-700">{err}</p>}
+
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          { label: "Sites", value: sites.length },
+          { label: "Site managers", value: siteManagers.length },
+          { label: "Vehicles", value: vehicles.length },
+          {
+            label: "Pending review",
+            value: vehicles.filter((v) => v.approval_status === "pending_review").length,
+          },
+        ].map((c) => (
+          <div key={c.label} className="bg-white rounded-xl border border-slate-200 p-4">
+            <div className="text-xs uppercase tracking-wide text-slate-500 font-semibold">{c.label}</div>
+            <div className="text-2xl font-bold text-btt-navy mt-1">{c.value}</div>
+          </div>
+        ))}
+      </div>
 
       <div className="space-y-3">
         {reports.map((r) => (
@@ -173,6 +191,41 @@ export default function AmReports() {
             </button>
           </div>
         ))}
+      </div>
+
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div className="p-3 border-b font-semibold text-btt-navy">Vehicles preview (first 25)</div>
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-sm">
+            <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500">
+              <tr>
+                <th className="p-2">Reg</th>
+                <th className="p-2">Site</th>
+                <th className="p-2">Ownership</th>
+                <th className="p-2">Status</th>
+                <th className="p-2">Owner</th>
+              </tr>
+            </thead>
+            <tbody>
+              {vehicles.slice(0, 25).map((v) => (
+                <tr key={v.id} className="border-t">
+                  <td className="p-2 font-mono">{v.registration_number}</td>
+                  <td className="p-2">{v.client_name || v.site_code || "—"}</td>
+                  <td className="p-2">{ownershipLabel(v.ownership)}</td>
+                  <td className="p-2">{APPROVAL_STATUS_LABEL[v.approval_status] || v.approval_status}</td>
+                  <td className="p-2">{v.owner_name || "—"}</td>
+                </tr>
+              ))}
+              {!vehicles.length ? (
+                <tr>
+                  <td className="p-3 text-slate-500" colSpan={5}>
+                    No vehicles on your assigned sites yet.
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

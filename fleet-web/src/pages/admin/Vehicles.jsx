@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import api from "../../api";
 import DonutChart from "../../components/DonutChart";
 import ListToolbar from "../../components/ListToolbar";
+import ResizableSplit from "../../components/ResizableSplit";
 import { RcBookPreviewPanel, RcBookUploadField } from "../../components/RcBookPanel";
 import VehicleInfoFields from "../../components/VehicleInfoFields";
 import { APPROVAL_STATUS_LABEL } from "../../constants/vehicleDocs";
@@ -11,6 +12,7 @@ import {
   emptyVehicleDetails,
   ownershipLabel,
 } from "../../constants/vehicleFields";
+import { useLayoutChrome } from "../../layoutChrome";
 import { downloadExcel, excelStamp } from "../../utils/exportExcel";
 import { matchSearch, uniqueOptions } from "../../utils/listFilter";
 import { clientLabel, formatRegInput, isSlaExceeded, normalizeVehicleRegistration } from "../../utils/vehicleReg";
@@ -33,6 +35,7 @@ function smForSite(clients, clientId) {
 }
 
 export default function AdminVehicles() {
+  const { setSidebarCollapsed } = useLayoutChrome();
   const [rows, setRows] = useState([]);
   const [clients, setClients] = useState([]);
   const [form, setForm] = useState(emptyForm);
@@ -228,7 +231,11 @@ export default function AdminVehicles() {
             showAdd ? "border border-slate-300 bg-white text-slate-700" : "bg-btt-navy text-white"
           }`}
           onClick={() => {
-            setShowAdd((v) => !v);
+            setShowAdd((v) => {
+              const next = !v;
+              setSidebarCollapsed(next);
+              return next;
+            });
             setFormErr("");
             if (showAdd) setForm(emptyForm());
           }}
@@ -270,82 +277,97 @@ export default function AdminVehicles() {
       ) : null}
 
       {showAdd && (
-        <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(280px,40%)] gap-4 items-start mb-6">
-          <form
-            onSubmit={create}
-            className="bg-white p-4 rounded-xl border border-slate-200 space-y-4 shadow-sm min-w-0"
-          >
-            <div className="text-sm font-semibold text-btt-navy">New vehicle</div>
-            <p className="text-sm text-slate-600">
-              Vehicle number in CAPS with no hyphen, e.g.{" "}
-              <span className="font-mono font-semibold">KA01MM1234</span>. Site serial is assigned
-              automatically. Site manager is loaded from the selected site.
-            </p>
-
-            <RcBookUploadField value={form} onChange={setForm} />
-
-            <div className="grid md:grid-cols-2 gap-3">
-              <select
-                className="border rounded-lg px-3 py-2"
-                value={form.client_id}
-                onChange={(e) => onSiteChange(e.target.value, setForm, form)}
-                required
+        <div className="mb-6">
+          <ResizableSplit
+            initialLeftPercent={40}
+            left={
+              <form
+                onSubmit={create}
+                className="bg-white p-4 rounded-xl border border-slate-200 space-y-4 shadow-sm min-w-0 h-full"
               >
-                <option value="">Site *</option>
-                {clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {clientLabel(c)}
-                  </option>
-                ))}
-              </select>
-
-              <div className="border rounded-lg px-3 py-2 bg-slate-50 text-sm text-slate-700">
-                <div className="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">
-                  Site manager
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm font-semibold text-btt-navy">New vehicle</div>
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-btt-navy underline"
+                    onClick={() => setSidebarCollapsed((v) => !v)}
+                  >
+                    Toggle left menu
+                  </button>
                 </div>
-                <div className="mt-0.5">
-                  {form.client_id ? formSm.label : "Select a site to load site manager"}
+                <p className="text-sm text-slate-600">
+                  Vehicle number in CAPS with no hyphen, e.g.{" "}
+                  <span className="font-mono font-semibold">KA01MM1234</span>. Drag the divider to resize
+                  the RC preview.
+                </p>
+
+                <RcBookUploadField value={form} onChange={setForm} />
+
+                <div className="grid md:grid-cols-2 gap-3">
+                  <select
+                    className="border rounded-lg px-3 py-2"
+                    value={form.client_id}
+                    onChange={(e) => onSiteChange(e.target.value, setForm, form)}
+                    required
+                  >
+                    <option value="">Site *</option>
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {clientLabel(c)}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="border rounded-lg px-3 py-2 bg-slate-50 text-sm text-slate-700">
+                    <div className="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">
+                      Site manager
+                    </div>
+                    <div className="mt-0.5">
+                      {form.client_id ? formSm.label : "Select a site to load site manager"}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
 
-            <label className="block">
-              <span className="text-sm font-medium text-slate-700">Vehicle number (Reg No) *</span>
-              <input
-                className="mt-1 w-full border rounded-lg px-3 py-2 font-mono uppercase"
-                placeholder="KA01MM1234"
-                value={form.registration_number}
-                onChange={(e) => setForm({ ...form, registration_number: formatRegInput(e.target.value) })}
-                required
-              />
-            </label>
+                <label className="block">
+                  <span className="text-sm font-medium text-slate-700">Vehicle number (Reg No) *</span>
+                  <input
+                    className="mt-1 w-full border rounded-lg px-3 py-2 font-mono uppercase"
+                    placeholder="KA01MM1234"
+                    value={form.registration_number}
+                    onChange={(e) => setForm({ ...form, registration_number: formatRegInput(e.target.value) })}
+                    required
+                  />
+                </label>
 
-            <VehicleInfoFields
-              value={form}
-              onChange={setForm}
-              vehicleTypes={vehicleTypes}
-              gpsVendors={gpsVendors}
-            />
+                <VehicleInfoFields
+                  value={form}
+                  onChange={setForm}
+                  vehicleTypes={vehicleTypes}
+                  gpsVendors={gpsVendors}
+                />
 
-            {formErr && <p className="text-red-600 text-sm">{formErr}</p>}
-            <div className="flex flex-wrap gap-2 justify-end">
-              <button
-                type="button"
-                className="px-4 py-2 rounded-lg border border-slate-300"
-                onClick={() => {
-                  setShowAdd(false);
-                  setForm(emptyForm());
-                  setFormErr("");
-                }}
-              >
-                Cancel
-              </button>
-              <button type="submit" className="bg-btt-navy text-white rounded-lg py-2 px-4 font-medium">
-                Save vehicle
-              </button>
-            </div>
-          </form>
-          <RcBookPreviewPanel value={form} />
+                {formErr && <p className="text-red-600 text-sm">{formErr}</p>}
+                <div className="flex flex-wrap gap-2 justify-end">
+                  <button
+                    type="button"
+                    className="px-4 py-2 rounded-lg border border-slate-300"
+                    onClick={() => {
+                      setShowAdd(false);
+                      setForm(emptyForm());
+                      setFormErr("");
+                      setSidebarCollapsed(false);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="bg-btt-navy text-white rounded-lg py-2 px-4 font-medium">
+                    Save vehicle
+                  </button>
+                </div>
+              </form>
+            }
+            right={<RcBookPreviewPanel value={form} />}
+          />
         </div>
       )}
 

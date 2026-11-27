@@ -29,6 +29,7 @@ export default function AdminVehicleApprovals() {
   const [msg, setMsg] = useState("");
   const [docReject, setDocReject] = useState(null); // { id, note }
   const [previewDoc, setPreviewDoc] = useState(null);
+  const [previewedDocIds, setPreviewedDocIds] = useState(() => new Set());
   const [search, setSearch] = useState("");
   const [approvalChart, setApprovalChart] = useState([]);
 
@@ -65,6 +66,7 @@ export default function AdminVehicleApprovals() {
   }, []);
   useEffect(() => {
     setPreviewDoc(null);
+    setPreviewedDocIds(new Set());
     loadDocs(selectedId).catch(console.error);
   }, [selectedId]);
 
@@ -81,6 +83,20 @@ export default function AdminVehicleApprovals() {
       return pending || docs[0];
     });
   }, [docs]);
+
+  useEffect(() => {
+    if (!previewDoc?.id) return;
+    setPreviewedDocIds((prev) => {
+      if (prev.has(Number(previewDoc.id))) return prev;
+      const next = new Set(prev);
+      next.add(Number(previewDoc.id));
+      return next;
+    });
+  }, [previewDoc?.id]);
+
+  const uploadedDocs = useMemo(() => docs.filter(Boolean), [docs]);
+  const allDocsPreviewed =
+    uploadedDocs.length > 0 && uploadedDocs.every((d) => previewedDocIds.has(Number(d.id)));
 
   const selected = rows.find((r) => Number(r.id) === Number(selectedId));
 
@@ -128,6 +144,10 @@ export default function AdminVehicleApprovals() {
 
   async function approve() {
     if (!selectedId) return;
+    if (!allDocsPreviewed) {
+      setErr("Preview every uploaded document in the right pane before approving the vehicle.");
+      return;
+    }
     setErr("");
     setMsg("");
     try {
@@ -444,11 +464,18 @@ export default function AdminVehicleApprovals() {
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="Example: Insurance expired / RC unclear — please re-upload"
                 />
+                {!allDocsPreviewed ? (
+                  <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3">
+                    Open Preview on each uploaded document ({previewedDocIds.size}/{uploadedDocs.length} viewed)
+                    before Approve is enabled.
+                  </p>
+                ) : null}
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={approve}
-                    className="flex-1 min-w-[140px] bg-green-700 text-white px-4 py-3 rounded-xl font-bold"
+                    disabled={!allDocsPreviewed}
+                    className="flex-1 min-w-[140px] bg-green-700 text-white px-4 py-3 rounded-xl font-bold disabled:opacity-40"
                   >
                     Approve vehicle
                   </button>
