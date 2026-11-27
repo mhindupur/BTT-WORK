@@ -39,9 +39,13 @@ export default function Login() {
       if (result?.otp_required && result?.admin_login_pending) {
         setAdminPendingUserId(result.user_id);
         setAdminPhoneHint(result.phone_hint || "");
-        setMsg(result.message || "OTP sent. Enter it to complete admin sign-in.");
+        setMsg(
+          result.dev_otp
+            ? `${result.message || "OTP sent."} (local OTP: ${result.dev_otp})`
+            : result.message || "OTP sent. Enter it to complete admin sign-in."
+        );
         setMode("admin_otp");
-        setOtp("");
+        setOtp(result.dev_otp || "");
         return;
       }
       routeAfterLogin(result);
