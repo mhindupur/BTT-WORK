@@ -190,7 +190,9 @@ export default function AdminDrivers() {
             className="border rounded-lg px-3 py-2"
             placeholder="WhatsApp mobile"
             value={form.phone}
-            onChange={(e) => setForm({ ...form, phone: e.target.value })}
+            inputMode="numeric"
+            maxLength={10}
+            onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, "").slice(0, 10) })}
           />
           <input
             className="border rounded-lg px-3 py-2 font-mono uppercase"
