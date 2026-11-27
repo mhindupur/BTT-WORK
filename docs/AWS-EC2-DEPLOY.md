@@ -392,8 +392,37 @@ npm run build
 Critical env:
 
 - `PUBLIC_WEB_ORIGIN` = the **exact URL** users open (CORS)
-- Frontend uses relative `/api` → same origin → Nginx → API
+- Same-host: frontend uses relative `/api` → Nginx → API
 - Uploads served under `/uploads` via Nginx → API
+
+### Split DNS (web + API on different hostnames)
+
+Example:
+
+- Web UI: `https://nuclick.bttcabs.com`
+- API: `https://apinuclick.bttcabs.com`
+
+1. Nginx for **apinuclick** proxies `/` (or `/api` + `/uploads`) to `http://127.0.0.1:4000`
+2. Nginx for **nuclick** serves only `fleet-web/dist` (static)
+3. Build the web app with the API origin baked in:
+
+```bash
+cd /opt/btt/BTT-WORK/fleet-web
+VITE_API_ORIGIN=https://apinuclick.bttcabs.com npm run build
+```
+
+4. API CORS must allow the web origin:
+
+```env
+PUBLIC_WEB_ORIGIN=https://nuclick.bttcabs.com
+PAYMENT_PUBLIC_BASE_URL=https://nuclick.bttcabs.com
+```
+
+```bash
+pm2 restart btt-fleet-api --update-env
+```
+
+If login hits `https://nuclick.bttcabs.com/api/...` and returns **405**, the UI was built without `VITE_API_ORIGIN` (or Nginx on the web host is not proxying `/api`). Rebuild with the variable above.
 
 ---
 

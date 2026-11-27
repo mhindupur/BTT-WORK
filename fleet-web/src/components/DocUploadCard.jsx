@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { mediaUrl } from "../api";
 import { DOC_STATUS_LABEL } from "../constants/vehicleDocs";
 import { isExpiryAfterToday, minExpiryISODate } from "../utils/dateRules";
 
@@ -30,7 +31,7 @@ export default function DocUploadCard({
   const statusLabel = doc ? DOC_STATUS_LABEL[doc.status] || doc.status : "Not uploaded yet";
   const hasFile = Boolean(doc?.file_path);
   const done = hasFile && doc?.status !== "rejected";
-  const previewUrl = localPreviewUrl || doc?.file_path || "";
+  const previewUrl = localPreviewUrl || mediaUrl(doc?.file_path) || "";
   const previewIsPdf = isPdfSource(null, previewUrl || doc?.original_filename);
   const minExpiry = minExpiryISODate();
 

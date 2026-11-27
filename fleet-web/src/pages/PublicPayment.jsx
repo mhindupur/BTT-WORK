@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import axios from "axios";
+import api from "../api";
 
 export default function PublicPayment() {
   const { token } = useParams();
@@ -10,15 +10,15 @@ export default function PublicPayment() {
   const [query, setQuery] = useState("");
 
   useEffect(() => {
-    axios
-      .get(`/api/public/payments/${token}`)
+    api
+      .get(`/public/payments/${token}`)
       .then((r) => setData(r.data))
       .catch((e) => setErr(e.response?.data?.error || e.message));
   }, [token]);
 
   useEffect(() => {
     if (!data || data.already_viewed) return;
-    axios.post(`/api/public/payments/${token}/viewed`).then((r) => {
+    api.post(`/public/payments/${token}/viewed`).then((r) => {
       setViewedMsg(r.data.message);
     });
   }, [data, token]);
@@ -26,7 +26,7 @@ export default function PublicPayment() {
   async function sendQuery(e) {
     e.preventDefault();
     if (!query.trim()) return;
-    await axios.post(`/api/public/payments/${token}/query`, { message: query });
+    await api.post(`/public/payments/${token}/query`, { message: query });
     setQuery("");
     alert("Query submitted to accounts team.");
   }

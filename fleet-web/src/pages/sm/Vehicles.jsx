@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import api from "../../api";
+import api, { mediaUrl } from "../../api";
 import DocUploadCard from "../../components/DocUploadCard";
 import ListToolbar from "../../components/ListToolbar";
 import ResizableSplit from "../../components/ResizableSplit";
@@ -483,7 +483,7 @@ export default function SmVehicles() {
                       {d.expiry_date ? ` · exp ${String(d.expiry_date).slice(0, 10)}` : ""}
                     </span>
                     <a
-                      href={d.file_path}
+                      href={mediaUrl(d.file_path)}
                       target="_blank"
                       rel="noreferrer"
                       className="text-xs font-semibold text-btt-accent underline shrink-0"

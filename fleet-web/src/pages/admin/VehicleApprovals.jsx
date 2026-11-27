@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import api from "../../api";
+import api, { mediaUrl } from "../../api";
 import DonutChart from "../../components/DonutChart";
 import ListToolbar from "../../components/ListToolbar";
 import ResizableSplit from "../../components/ResizableSplit";
@@ -424,13 +424,13 @@ export default function AdminVehicleApprovals() {
                     /\.pdf($|\?)/i.test(previewDoc.original_filename || previewDoc.file_path || "") ? (
                       <iframe
                         title="Document preview"
-                        src={previewDoc.file_path}
+                        src={mediaUrl(previewDoc.file_path)}
                         className="w-full h-full min-h-[60vh] xl:min-h-0"
                       />
                     ) : (
                       <div className="w-full h-full min-h-[60vh] xl:min-h-0 overflow-auto flex items-center justify-center p-2">
                         <img
-                          src={previewDoc.file_path}
+                          src={mediaUrl(previewDoc.file_path)}
                           alt={previewDoc.original_filename || "Document"}
                           className="max-w-full max-h-full object-contain"
                         />
