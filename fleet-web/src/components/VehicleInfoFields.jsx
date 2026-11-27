@@ -256,48 +256,6 @@ export default function VehicleInfoFields({
             />
           </Labeled>
 
-          <div className="md:col-span-3">
-            <div className={labelCls}>Ownership *</div>
-            <select
-              className={inputCls}
-              value={ownership}
-              onChange={(e) => onOwnershipChange(e.target.value)}
-              required
-            >
-              <option value="">Select ownership</option>
-              {OWNERSHIP_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-            {ownershipMeta?.help ? (
-              <p className="mt-1 text-[11px] text-slate-500">{ownershipMeta.help}</p>
-            ) : null}
-          </div>
-
-          {showOwner ? (
-            <>
-              <Labeled label="Owner name *">
-                <input
-                  className={inputCls}
-                  value={value.owner_name || ""}
-                  onChange={(e) => onOwnerNameChange(e.target.value)}
-                  placeholder="Owner full name"
-                  required
-                />
-              </Labeled>
-              <Labeled label="Owner contact number *">
-                <PhoneInput
-                  value={value.owner_phone || ""}
-                  onChange={onOwnerPhoneChange}
-                  className={inputCls}
-                  required
-                />
-              </Labeled>
-            </>
-          ) : null}
-
           {showVehicleType ? (
             <Labeled label="Vehicle type">
               <select
@@ -347,6 +305,48 @@ export default function VehicleInfoFields({
               placeholder="From RC preview"
             />
           </Labeled>
+
+          <div className="md:col-span-3">
+            <div className={labelCls}>Ownership *</div>
+            <select
+              className={inputCls}
+              value={ownership}
+              onChange={(e) => onOwnershipChange(e.target.value)}
+              required
+            >
+              <option value="">Select ownership</option>
+              {OWNERSHIP_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            {ownershipMeta?.help ? (
+              <p className="mt-1 text-[11px] text-slate-500">{ownershipMeta.help}</p>
+            ) : null}
+          </div>
+
+          {showOwner ? (
+            <>
+              <Labeled label="Owner name *">
+                <input
+                  className={inputCls}
+                  value={value.owner_name || ""}
+                  onChange={(e) => onOwnerNameChange(e.target.value)}
+                  placeholder="Owner full name"
+                  required
+                />
+              </Labeled>
+              <Labeled label="Owner contact number *">
+                <PhoneInput
+                  value={value.owner_phone || ""}
+                  onChange={onOwnerPhoneChange}
+                  className={inputCls}
+                  required
+                />
+              </Labeled>
+            </>
+          ) : null}
         </div>
       </div>
 
