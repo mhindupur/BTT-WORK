@@ -32,7 +32,6 @@ export default function AdminVehicleApprovals() {
   const [msg, setMsg] = useState("");
   const [docReject, setDocReject] = useState(null); // { id, note }
   const [previewDoc, setPreviewDoc] = useState(null);
-  const [previewedDocIds, setPreviewedDocIds] = useState(() => new Set());
   const [search, setSearch] = useState("");
   const [approvalChart, setApprovalChart] = useState([]);
 
@@ -69,7 +68,6 @@ export default function AdminVehicleApprovals() {
   }, []);
   useEffect(() => {
     setPreviewDoc(null);
-    setPreviewedDocIds(new Set());
     loadDocs(selectedId).catch(console.error);
     setSidebarCollapsed(Boolean(selectedId));
     return () => setSidebarCollapsed(false);
@@ -89,19 +87,10 @@ export default function AdminVehicleApprovals() {
     });
   }, [docs]);
 
-  useEffect(() => {
-    if (!previewDoc?.id) return;
-    setPreviewedDocIds((prev) => {
-      if (prev.has(Number(previewDoc.id))) return prev;
-      const next = new Set(prev);
-      next.add(Number(previewDoc.id));
-      return next;
-    });
-  }, [previewDoc?.id]);
-
   const uploadedDocs = useMemo(() => docs.filter(Boolean), [docs]);
-  const allDocsPreviewed =
-    uploadedDocs.length > 0 && uploadedDocs.every((d) => previewedDocIds.has(Number(d.id)));
+  const verifiedOkCount = uploadedDocs.filter((d) => d.status === "approved").length;
+  const allDocsVerifiedOk =
+    uploadedDocs.length > 0 && uploadedDocs.every((d) => d.status === "approved");
 
   const selected = rows.find((r) => Number(r.id) === Number(selectedId));
 
@@ -149,8 +138,8 @@ export default function AdminVehicleApprovals() {
 
   async function approve() {
     if (!selectedId) return;
-    if (!allDocsPreviewed) {
-      setErr("Preview every uploaded document in the right pane before approving the vehicle.");
+    if (!allDocsVerifiedOk) {
+      setErr("Mark Verify OK on every uploaded document before approving the vehicle.");
       return;
     }
     setErr("");
@@ -342,7 +331,6 @@ export default function AdminVehicleApprovals() {
                                 <div className="text-[11px] mt-0.5 font-semibold text-slate-700">
                                   {DOC_STATUS_LABEL[d.status] || d.status}
                                   {d.expiry_date ? ` · expiry ${dateStr(d.expiry_date)}` : ""}
-                                  {previewedDocIds.has(Number(d.id)) ? " · viewed" : ""}
                                 </div>
                               </>
                             ) : (
@@ -397,16 +385,17 @@ export default function AdminVehicleApprovals() {
                     onChange={(e) => setNote(e.target.value)}
                     placeholder="Example: Insurance expired / RC unclear"
                   />
-                  {!allDocsPreviewed ? (
+                  {!allDocsVerifiedOk ? (
                     <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2">
-                      Preview each uploaded document ({previewedDocIds.size}/{uploadedDocs.length}) before Approve.
+                      Click Verify OK on each uploaded document ({verifiedOkCount}/{uploadedDocs.length}) before
+                      Approve is enabled.
                     </p>
                   ) : null}
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={approve}
-                      disabled={!allDocsPreviewed}
+                      disabled={!allDocsVerifiedOk}
                       className="flex-1 min-w-[120px] bg-green-700 text-white px-3 py-2.5 rounded-xl font-bold text-sm disabled:opacity-40"
                     >
                       Approve vehicle

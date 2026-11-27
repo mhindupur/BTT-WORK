@@ -279,6 +279,16 @@ admin.post("/:id/approve", async (req, res) => {
   if (!["pending_review", "rejected"].includes(existing.approval_status)) {
     return res.status(400).json({ error: "Vehicle is not awaiting approval" });
   }
+  const currentDocs = await listDocs(id);
+  if (!currentDocs.length) {
+    return res.status(400).json({ error: "No documents uploaded — cannot approve" });
+  }
+  const notVerified = currentDocs.filter((d) => d.status !== "approved");
+  if (notVerified.length) {
+    return res.status(400).json({
+      error: `Verify OK on every uploaded document before approving (${notVerified.length} still pending or rejected)`,
+    });
+  }
   await execute(
     `UPDATE vehicles SET approval_status='approved', reviewed_by_user_id=?, reviewed_at=NOW(),
       rejection_note=NULL, is_active=1 WHERE id=?`,
@@ -290,11 +300,6 @@ admin.post("/:id/approve", async (req, res) => {
       existing.submitted_by_site_manager_id,
     ]);
   }
-  await execute(
-    `UPDATE vehicle_documents SET status='approved', reviewed_by_user_id=?, reviewed_at=NOW()
-     WHERE vehicle_id=? AND status='pending'`,
-    [req.user.id, id]
-  );
   res.json(await queryOne(`${VEHICLE_ADMIN_ROW} WHERE v.id = ?`, [id]));
 });
 
