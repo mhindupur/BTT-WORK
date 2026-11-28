@@ -7,16 +7,17 @@ import {
   FUEL_TYPE_OPTIONS,
   GPS_OPTIONS,
   OWNERSHIP_OPTIONS,
+  PASSBOOK_CATEGORY_OPTIONS,
   SEATING_OPTIONS,
-  accountSectionTitle,
-  isDriverOwnerMode,
-  showsPartyContact,
+  SUB_VENDOR_SELECT_OPTIONS,
 } from "../constants/vehicleFields";
 import { minExpiryISODate } from "../utils/dateRules";
 import { digits10 } from "../utils/phone";
 
 const inputCls = "w-full border rounded-lg px-3 py-2 bg-white";
 const labelCls = "block text-xs font-semibold text-slate-600 mb-1";
+const ACCEPT_DOCS = "image/*,application/pdf,.pdf,.jpg,.jpeg,.png";
+const ACCEPT_IMAGES = "image/*,.jpg,.jpeg,.png";
 
 function todayISO() {
   return new Date().toISOString().slice(0, 10);
@@ -38,9 +39,59 @@ function typeLabel(t) {
   return t.name;
 }
 
-function AccountFields({ value, set, title }) {
+function digitsOnly(v, max) {
+  return String(v ?? "")
+    .replace(/\D/g, "")
+    .slice(0, max);
+}
+
+function dlNumberOnly(v) {
+  return String(v ?? "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+/** File input + Open / Preview when a local file or URL is present. */
+function FileWithPreview({ label, accept, fileKey, previewKey, value, set, imageOnly = false }) {
+  const file = value[fileKey];
+  const url = value[previewKey] || (file ? URL.createObjectURL(file) : "");
+
+  function onFile(next) {
+    if (!next) {
+      set({ [fileKey]: null, [previewKey]: "" });
+      return;
+    }
+    set({ [fileKey]: next, [previewKey]: URL.createObjectURL(next) });
+  }
+
+  return (
+    <div>
+      <Labeled label={label}>
+        <input
+          className={inputCls}
+          type="file"
+          accept={accept || (imageOnly ? ACCEPT_IMAGES : ACCEPT_DOCS)}
+          onChange={(e) => onFile(e.target.files?.[0] || null)}
+        />
+      </Labeled>
+      {url ? (
+        <a
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-1 inline-block text-xs font-semibold text-btt-navy underline"
+        >
+          Open / Preview
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
+function BankDetailsSection({ value, set }) {
   const [ifscMsg, setIfscMsg] = useState("");
   const [ifscBusy, setIfscBusy] = useState(false);
+  const category = value.passbook_category || "OWNER";
 
   async function verifyIfsc() {
     const code = String(value.account_ifsc || "")
@@ -57,7 +108,6 @@ function AccountFields({ value, set, title }) {
       set({
         account_ifsc: code,
         account_bank_name: data.BANK || data.bank || data.bank_name || value.account_bank_name || "",
-        account_holder_name: value.account_holder_name || "",
       });
       const branch = data.BRANCH || data.branch || "";
       const city = data.CITY || data.city || "";
@@ -71,73 +121,213 @@ function AccountFields({ value, set, title }) {
     }
   }
 
+  function onCategoryChange(next) {
+    const patch = { passbook_category: next };
+    if (next === "OWNER") {
+      patch.account_holder_name = value.owner_name || "";
+    }
+    set(patch);
+  }
+
+  const sharedBankFields = (
+    <>
+      <Labeled label="PAN number">
+        <input
+          className={`${inputCls} font-mono uppercase`}
+          value={value.pan_number || ""}
+          onChange={(e) =>
+            set({
+              pan_number: e.target.value
+                .toUpperCase()
+                .replace(/[^A-Z0-9]/g, "")
+                .slice(0, 10),
+            })
+          }
+          placeholder="PAN"
+          maxLength={10}
+        />
+      </Labeled>
+      <Labeled label="Account number">
+        <input
+          className={`${inputCls} font-mono`}
+          value={value.account_number || ""}
+          onChange={(e) => set({ account_number: e.target.value.replace(/\s/g, "") })}
+          placeholder="Account number"
+          inputMode="numeric"
+        />
+      </Labeled>
+      <div className="md:col-span-2">
+        <Labeled label="IFSC">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              className={`${inputCls} font-mono uppercase flex-1`}
+              value={value.account_ifsc || ""}
+              onChange={(e) => {
+                setIfscMsg("");
+                set({
+                  account_ifsc: e.target.value
+                    .toUpperCase()
+                    .replace(/[^A-Z0-9]/g, "")
+                    .slice(0, 11),
+                });
+              }}
+              placeholder="e.g. HDFC0001234"
+              maxLength={11}
+            />
+            <button
+              type="button"
+              onClick={verifyIfsc}
+              disabled={ifscBusy}
+              className="px-4 py-2 rounded-lg bg-btt-navy text-white text-sm font-semibold whitespace-nowrap disabled:opacity-60"
+            >
+              {ifscBusy ? "Verifying…" : "Verify IFSC"}
+            </button>
+          </div>
+        </Labeled>
+        {ifscMsg ? <p className="mt-1 text-xs text-slate-600">{ifscMsg}</p> : null}
+      </div>
+    </>
+  );
+
   return (
     <div>
-      <div className="text-sm font-bold text-btt-navy mb-2">{title}</div>
-      <div className="grid md:grid-cols-2 gap-3">
-        <div className="md:col-span-2">
-          <Labeled label="IFSC code *">
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                className={`${inputCls} font-mono uppercase flex-1`}
-                value={value.account_ifsc || ""}
-                onChange={(e) => {
-                  setIfscMsg("");
-                  set({
-                    account_ifsc: e.target.value
-                      .toUpperCase()
-                      .replace(/[^A-Z0-9]/g, "")
-                      .slice(0, 11),
-                  });
-                }}
-                placeholder="e.g. HDFC0001234"
-                maxLength={11}
-              />
-              <button
-                type="button"
-                onClick={verifyIfsc}
-                disabled={ifscBusy}
-                className="px-4 py-2 rounded-lg bg-btt-navy text-white text-sm font-semibold whitespace-nowrap disabled:opacity-60"
+      <div className="text-sm font-bold text-btt-navy mb-2">Bank Details</div>
+      <div className="mb-3">
+        <div className={labelCls}>Passbook category</div>
+        <div
+          className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+          role="radiogroup"
+          aria-label="Passbook category"
+        >
+          {PASSBOOK_CATEGORY_OPTIONS.map((o) => {
+            const selected = category === o.value;
+            return (
+              <label
+                key={o.value}
+                className={`flex items-center gap-2 border rounded-lg px-3 py-2 cursor-pointer text-sm ${
+                  selected ? "border-btt-navy bg-slate-50 font-semibold" : "border-slate-200 bg-white"
+                }`}
               >
-                {ifscBusy ? "Verifying…" : "Verify IFSC"}
-              </button>
-            </div>
-          </Labeled>
-          {ifscMsg ? <p className="mt-1 text-xs text-slate-600">{ifscMsg}</p> : null}
+                <input
+                  type="radio"
+                  name="passbook-category"
+                  value={o.value}
+                  checked={selected}
+                  onChange={() => onCategoryChange(o.value)}
+                />
+                {o.label}
+              </label>
+            );
+          })}
         </div>
-        <Labeled label="Bank name">
-          <input
-            className={inputCls}
-            value={value.account_bank_name || ""}
-            onChange={(e) => set({ account_bank_name: e.target.value })}
-            placeholder="Filled after IFSC verify"
-          />
-        </Labeled>
-        <Labeled label="Account holder name">
-          <input
-            className={inputCls}
-            value={value.account_holder_name || ""}
-            onChange={(e) => set({ account_holder_name: e.target.value })}
-            placeholder="Name as in bank account"
-          />
-        </Labeled>
-        <Labeled label="Account number">
-          <input
-            className={`${inputCls} font-mono`}
-            value={value.account_number || ""}
-            onChange={(e) => set({ account_number: e.target.value.replace(/\s/g, "") })}
-            placeholder="Account number"
-            inputMode="numeric"
-          />
-        </Labeled>
       </div>
+
+      {category === "OWNER" ? (
+        <div className="grid md:grid-cols-2 gap-3">
+          <Labeled label="Name in passbook" hint="Filled from vehicle owner name">
+            <input
+              className={`${inputCls} bg-slate-100 text-slate-600`}
+              value={value.account_holder_name || value.owner_name || ""}
+              readOnly
+              disabled
+            />
+          </Labeled>
+          <FileWithPreview
+            label="PAN document"
+            fileKey="pan_file"
+            previewKey="pan_preview_url"
+            value={value}
+            set={set}
+          />
+          <FileWithPreview
+            label="Passbook document"
+            fileKey="passbook_file"
+            previewKey="passbook_preview_url"
+            value={value}
+            set={set}
+          />
+          {sharedBankFields}
+        </div>
+      ) : null}
+
+      {category === "CONTRACT" ? (
+        <div className="grid md:grid-cols-2 gap-3">
+          <Labeled label="Name in passbook">
+            <input
+              className={inputCls}
+              value={value.account_holder_name || ""}
+              onChange={(e) => set({ account_holder_name: e.target.value })}
+              placeholder="Name as in passbook"
+            />
+          </Labeled>
+          <FileWithPreview
+            label="PAN document"
+            fileKey="pan_file"
+            previewKey="pan_preview_url"
+            value={value}
+            set={set}
+          />
+          <FileWithPreview
+            label="Passbook document"
+            fileKey="passbook_file"
+            previewKey="passbook_preview_url"
+            value={value}
+            set={set}
+          />
+          <FileWithPreview
+            label="Agreement document"
+            fileKey="agreement_file"
+            previewKey="agreement_preview_url"
+            value={value}
+            set={set}
+          />
+          <FileWithPreview
+            label="2nd party Aadhaar document"
+            fileKey="party_aadhaar_file"
+            previewKey="party_aadhaar_preview_url"
+            value={value}
+            set={set}
+          />
+          <Labeled label="2nd party Aadhaar number">
+            <input
+              className={`${inputCls} font-mono`}
+              value={value.party_aadhaar_number || ""}
+              onChange={(e) => set({ party_aadhaar_number: digitsOnly(e.target.value, 12) })}
+              inputMode="numeric"
+              maxLength={12}
+              placeholder="12 digits"
+            />
+          </Labeled>
+          {sharedBankFields}
+        </div>
+      ) : null}
+
+      {category === "SUB_VENDOR" ? (
+        <div className="grid md:grid-cols-2 gap-3">
+          <Labeled label="Select Sub Vendor">
+            <select
+              className={inputCls}
+              value={value.sub_vendor_code || ""}
+              onChange={(e) => set({ sub_vendor_code: e.target.value })}
+            >
+              <option value="">Select</option>
+              {SUB_VENDOR_SELECT_OPTIONS.map((code) => (
+                <option key={code} value={code}>
+                  {code}
+                </option>
+              ))}
+            </select>
+          </Labeled>
+        </div>
+      ) : null}
     </div>
   );
 }
 
 /**
  * Fleet vehicle information fields.
- * Order: Registered date → Ownership → Owner → Type → Fuel → Chassis → Engine → Driver → …
+ * Ownership is a simple dropdown (does not swap sections).
+ * Driver uses “Same as Owner?”. Bank Details uses passbook category radios.
  */
 export default function VehicleInfoFields({
   value,
@@ -153,12 +343,7 @@ export default function VehicleInfoFields({
   const grid = dense ? "grid sm:grid-cols-2 gap-3" : "grid md:grid-cols-3 gap-3";
   const gpsOn = value.gps_installed === true || value.gps_installed === 1 || value.gps_installed === "1";
   const ownership = value.ownership || "";
-  const ownershipMeta = OWNERSHIP_OPTIONS.find((o) => o.value === ownership);
-  const isDriverOwner = isDriverOwnerMode(ownership);
-  const showOwner = Boolean(ownership);
-  const showSeparateDriver = Boolean(ownership);
-  const showParty = showsPartyContact(ownership);
-  const showAccount = Boolean(ownership);
+  const sameAsOwner = Boolean(value.driver_same_as_owner);
   const minExpiry = minExpiryISODate();
 
   useEffect(() => {
@@ -168,6 +353,9 @@ export default function VehicleInfoFields({
     }
     if (!value.ac_type) {
       set({ ac_type: "AC" });
+    }
+    if (!value.passbook_category) {
+      set({ passbook_category: "OWNER" });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -184,25 +372,31 @@ export default function VehicleInfoFields({
     set(patch);
   }
 
-  function onOwnershipChange(next) {
-    const patch = { ownership: next };
-    if (next === "DRIVER_OWNER") {
-      patch.driver_name = value.owner_name || "";
-      patch.driver_phone = value.owner_phone || "";
-    }
-    set(patch);
-  }
-
   function onOwnerNameChange(name) {
     const patch = { owner_name: name };
-    if (isDriverOwner) patch.driver_name = name;
+    if (sameAsOwner) patch.driver_name = name;
+    if ((value.passbook_category || "OWNER") === "OWNER") {
+      patch.account_holder_name = name;
+    }
     set(patch);
   }
 
   function onOwnerPhoneChange(phone) {
     const p = digits10(phone);
     const patch = { owner_phone: p };
-    if (isDriverOwner) patch.driver_phone = p;
+    if (sameAsOwner) patch.driver_phone = p;
+    set(patch);
+  }
+
+  function onSameAsOwnerChange(checked) {
+    const patch = { driver_same_as_owner: checked };
+    if (checked) {
+      patch.driver_name = value.owner_name || "";
+      patch.driver_phone = value.owner_phone || "";
+      patch.driver_aadhaar_number = "";
+      patch.driver_aadhaar_file = null;
+      patch.driver_aadhaar_preview_url = "";
+    }
     set(patch);
   }
 
@@ -228,18 +422,8 @@ export default function VehicleInfoFields({
     });
   }
 
-  function onDlFile(file) {
-    if (!file) {
-      set({ driver_license_file: null, driver_license_preview_url: "" });
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    set({ driver_license_file: file, driver_license_preview_url: url });
-  }
-
   return (
     <div className="space-y-4 min-w-0">
-      {/* Primary vehicle block — required order */}
       <div>
         <div className="text-sm font-bold text-btt-navy mb-2">Vehicle information</div>
         <div className={grid}>
@@ -306,12 +490,11 @@ export default function VehicleInfoFields({
             />
           </Labeled>
 
-          <div className="md:col-span-3">
-            <div className={labelCls}>Ownership *</div>
+          <Labeled label="Ownership *">
             <select
               className={inputCls}
               value={ownership}
-              onChange={(e) => onOwnershipChange(e.target.value)}
+              onChange={(e) => set({ ownership: e.target.value })}
               required
             >
               <option value="">Select ownership</option>
@@ -321,28 +504,164 @@ export default function VehicleInfoFields({
                 </option>
               ))}
             </select>
-            {ownershipMeta?.help ? (
-              <p className="mt-1 text-[11px] text-slate-500">{ownershipMeta.help}</p>
-            ) : null}
-          </div>
+          </Labeled>
 
-          {showOwner ? (
+          <Labeled label="Owner name *">
+            <input
+              className={inputCls}
+              value={value.owner_name || ""}
+              onChange={(e) => onOwnerNameChange(e.target.value)}
+              placeholder="Owner full name"
+              required
+            />
+          </Labeled>
+          <Labeled label="Owner contact number *">
+            <PhoneInput
+              value={value.owner_phone || ""}
+              onChange={onOwnerPhoneChange}
+              className={inputCls}
+              required
+            />
+          </Labeled>
+        </div>
+      </div>
+
+      {/* Driver information */}
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div className="text-sm font-bold text-btt-navy">Driver information</div>
+          <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              className="rounded border-slate-300"
+              checked={sameAsOwner}
+              onChange={(e) => onSameAsOwnerChange(e.target.checked)}
+            />
+            Same as Owner?
+          </label>
+        </div>
+        <div className={grid}>
+          <Labeled label="Driver name *">
+            <input
+              className={inputCls}
+              value={value.driver_name || ""}
+              onChange={(e) => set({ driver_name: e.target.value })}
+              placeholder="Driver full name"
+              readOnly={sameAsOwner}
+              required
+            />
+          </Labeled>
+          <Labeled label="Driver contact number *">
+            <PhoneInput
+              value={value.driver_phone || ""}
+              onChange={(v) => set({ driver_phone: v })}
+              className={inputCls}
+              disabled={sameAsOwner}
+              required
+            />
+          </Labeled>
+          <FileWithPreview
+            label="Driving licence (DL) document"
+            fileKey="driver_license_file"
+            previewKey="driver_license_preview_url"
+            value={value}
+            set={set}
+          />
+          <Labeled label="DL expiry date">
+            <input
+              className={inputCls}
+              type="date"
+              min={minExpiry}
+              value={value.driver_license_expiry || ""}
+              onChange={(e) => set({ driver_license_expiry: e.target.value })}
+            />
+          </Labeled>
+          <Labeled label="DL number">
+            <input
+              className={`${inputCls} font-mono uppercase`}
+              value={value.driver_license_number || ""}
+              onChange={(e) => set({ driver_license_number: dlNumberOnly(e.target.value) })}
+              placeholder="Letters and numbers only"
+            />
+          </Labeled>
+          <Labeled label="Emergency contact">
+            <PhoneInput
+              value={value.driver_emergency_phone || ""}
+              onChange={(v) => set({ driver_emergency_phone: v })}
+              className={inputCls}
+            />
+          </Labeled>
+          <Labeled label="Blood group">
+            <select
+              className={inputCls}
+              value={value.driver_blood_group || ""}
+              onChange={(e) => set({ driver_blood_group: e.target.value })}
+            >
+              <option value="">Select</option>
+              {BLOOD_GROUP_OPTIONS.map((bg) => (
+                <option key={bg} value={bg}>
+                  {bg}
+                </option>
+              ))}
+            </select>
+          </Labeled>
+          <FileWithPreview
+            label="Police verification certificate"
+            fileKey="driver_police_file"
+            previewKey="driver_police_preview_url"
+            value={value}
+            set={set}
+          />
+          <Labeled label="Police verification expiry date">
+            <input
+              className={inputCls}
+              type="date"
+              min={minExpiry}
+              value={value.driver_police_verification_expiry || ""}
+              onChange={(e) => set({ driver_police_verification_expiry: e.target.value })}
+            />
+          </Labeled>
+          <FileWithPreview
+            label="Badge document"
+            fileKey="driver_badge_file"
+            previewKey="driver_badge_preview_url"
+            value={value}
+            set={set}
+          />
+          <Labeled label="Badge expiry date">
+            <input
+              className={inputCls}
+              type="date"
+              min={minExpiry}
+              value={value.driver_badge_expiry || ""}
+              onChange={(e) => set({ driver_badge_expiry: e.target.value })}
+            />
+          </Labeled>
+          <FileWithPreview
+            label="Driver display picture"
+            fileKey="driver_photo_file"
+            previewKey="driver_photo_preview_url"
+            value={value}
+            set={set}
+            imageOnly
+          />
+          {!sameAsOwner ? (
             <>
-              <Labeled label="Owner name *">
+              <FileWithPreview
+                label="Driver Aadhaar document"
+                fileKey="driver_aadhaar_file"
+                previewKey="driver_aadhaar_preview_url"
+                value={value}
+                set={set}
+              />
+              <Labeled label="Driver Aadhaar number">
                 <input
-                  className={inputCls}
-                  value={value.owner_name || ""}
-                  onChange={(e) => onOwnerNameChange(e.target.value)}
-                  placeholder="Owner full name"
-                  required
-                />
-              </Labeled>
-              <Labeled label="Owner contact number *">
-                <PhoneInput
-                  value={value.owner_phone || ""}
-                  onChange={onOwnerPhoneChange}
-                  className={inputCls}
-                  required
+                  className={`${inputCls} font-mono`}
+                  value={value.driver_aadhaar_number || ""}
+                  onChange={(e) => set({ driver_aadhaar_number: digitsOnly(e.target.value, 12) })}
+                  inputMode="numeric"
+                  maxLength={12}
+                  placeholder="12 digits"
                 />
               </Labeled>
             </>
@@ -350,117 +669,8 @@ export default function VehicleInfoFields({
         </div>
       </div>
 
-      {/* Driver information */}
-      {showSeparateDriver ? (
-        <div>
-          <div className="text-sm font-bold text-btt-navy mb-2">Driver information</div>
-          {isDriverOwner ? (
-            <p className="text-xs text-slate-500 mb-2">
-              Driver/Owner selected — name and contact are copied from owner details.
-            </p>
-          ) : null}
-          <div className={grid}>
-            <Labeled label="Driver name *">
-              <input
-                className={inputCls}
-                value={value.driver_name || ""}
-                onChange={(e) => set({ driver_name: e.target.value })}
-                placeholder="Driver full name"
-                readOnly={isDriverOwner}
-                required
-              />
-            </Labeled>
-            <Labeled label="Driver contact number *">
-              <PhoneInput
-                value={value.driver_phone || ""}
-                onChange={(v) => set({ driver_phone: v })}
-                className={inputCls}
-                disabled={isDriverOwner}
-                required
-              />
-            </Labeled>
-            <Labeled label="Driving license (file)">
-              <input
-                className={inputCls}
-                type="file"
-                accept="image/*,application/pdf"
-                onChange={(e) => onDlFile(e.target.files?.[0] || null)}
-              />
-            </Labeled>
-            <Labeled label="DL number">
-              <input
-                className={`${inputCls} font-mono uppercase`}
-                value={value.driver_license_number || ""}
-                onChange={(e) =>
-                  set({ driver_license_number: e.target.value.toUpperCase().replace(/\s/g, "") })
-                }
-                placeholder="DL number"
-              />
-            </Labeled>
-            <Labeled label="DL expiry">
-              <input
-                className={inputCls}
-                type="date"
-                min={minExpiry}
-                value={value.driver_license_expiry || ""}
-                onChange={(e) => set({ driver_license_expiry: e.target.value })}
-              />
-            </Labeled>
-            <Labeled label="Emergency contact number">
-              <PhoneInput
-                value={value.driver_emergency_phone || ""}
-                onChange={(v) => set({ driver_emergency_phone: v })}
-                className={inputCls}
-              />
-            </Labeled>
-            <Labeled label="Blood group">
-              <select
-                className={inputCls}
-                value={value.driver_blood_group || ""}
-                onChange={(e) => set({ driver_blood_group: e.target.value })}
-              >
-                <option value="">Select</option>
-                {BLOOD_GROUP_OPTIONS.map((bg) => (
-                  <option key={bg} value={bg}>
-                    {bg}
-                  </option>
-                ))}
-              </select>
-            </Labeled>
-          </div>
-        </div>
-      ) : null}
+      <BankDetailsSection value={value} set={set} />
 
-      {showParty ? (
-        <div>
-          <div className="text-sm font-bold text-btt-navy mb-2">
-            {ownership === "DCO" ? "DCO contact" : "Attached party contact"}
-          </div>
-          <div className={grid}>
-            <Labeled label="Party full name">
-              <input
-                className={inputCls}
-                value={value.sub_vendor || ""}
-                onChange={(e) => set({ sub_vendor: e.target.value })}
-                placeholder="Name"
-              />
-            </Labeled>
-            <Labeled label="Party mobile">
-              <PhoneInput
-                value={value.sub_vendor_phone || ""}
-                onChange={(v) => set({ sub_vendor_phone: v })}
-                className={inputCls}
-              />
-            </Labeled>
-          </div>
-        </div>
-      ) : null}
-
-      {showAccount ? (
-        <AccountFields value={value} set={set} title={accountSectionTitle(ownership)} />
-      ) : null}
-
-      {/* Secondary vehicle details */}
       <div>
         <div className="text-sm font-bold text-btt-navy mb-2">Additional vehicle details</div>
         <div className={grid}>

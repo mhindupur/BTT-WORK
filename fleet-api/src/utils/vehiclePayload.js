@@ -73,7 +73,14 @@ const VEHICLE_STRING_FIELDS = [
   "driver_license_expiry",
   "driver_emergency_phone",
   "driver_blood_group",
+  "driver_aadhaar_number",
+  "driver_police_verification_expiry",
+  "driver_badge_expiry",
   "ownership",
+  "passbook_category",
+  "pan_number",
+  "party_aadhaar_number",
+  "sub_vendor_code",
   "make_model",
   "fuel_type",
   "sub_vendor",
@@ -149,18 +156,29 @@ export function vehicleFieldValues(f, typeRes) {
   ];
 }
 
-/** Persist driver-license / emergency fields added in migration 014. */
+/** Persist driver / bank extras added in migrations 014–015. */
 export async function persistDriverExtraFields(execute, vehicleId, f) {
   await execute(
     `UPDATE vehicles SET
       driver_license_number=?, driver_license_expiry=?,
-      driver_emergency_phone=?, driver_blood_group=?
+      driver_emergency_phone=?, driver_blood_group=?,
+      driver_same_as_owner=?, driver_aadhaar_number=?,
+      driver_police_verification_expiry=?, driver_badge_expiry=?,
+      passbook_category=?, pan_number=?, party_aadhaar_number=?, sub_vendor_code=?
      WHERE id=?`,
     [
       f.driver_license_number ?? null,
       f.driver_license_expiry ?? null,
       f.driver_emergency_phone ?? null,
       f.driver_blood_group ?? null,
+      f.driver_same_as_owner ? 1 : 0,
+      f.driver_aadhaar_number ?? null,
+      f.driver_police_verification_expiry ?? null,
+      f.driver_badge_expiry ?? null,
+      f.passbook_category ?? "OWNER",
+      f.pan_number ?? null,
+      f.party_aadhaar_number ?? null,
+      f.sub_vendor_code ?? null,
       vehicleId,
     ]
   );
@@ -172,15 +190,23 @@ function digits10(v) {
     .slice(0, 10);
 }
 
-/** Store product ownership codes: DRIVER_OWNER | OWN | ATTACHED | DCO */
+/** Store product ownership codes: OWN | ATTACHED | DCO (legacy mapped). */
 function normalizeOwnershipMode(raw) {
   const v = String(raw || "").trim().toUpperCase();
   if (!v) return null;
-  if (v === "OWNER") return "OWN";
+  if (v === "OWNER" || v === "DRIVER_OWNER") return "OWN";
   if (v === "SUB_VENDOR") return "ATTACHED";
   if (v === "CONTRACTUAL") return "DCO";
-  if (["DRIVER_OWNER", "OWN", "ATTACHED", "DCO"].includes(v)) return v;
+  if (["OWN", "ATTACHED", "DCO"].includes(v)) return v;
   return v;
+}
+
+function normalizePassbookCategory(raw) {
+  const v = String(raw || "").trim().toUpperCase();
+  if (v === "CONTRACT" || v === "CONTRACT_AGREEMENT" || v === "CONTRACTUAL") return "CONTRACT";
+  if (v === "SUB_VENDOR") return "SUB_VENDOR";
+  if (v === "OWNER") return "OWNER";
+  return v || "OWNER";
 }
 
 export function pickVehicleFields(body, existing = {}) {
@@ -193,7 +219,15 @@ export function pickVehicleFields(body, existing = {}) {
     driver_license_expiry: existing.driver_license_expiry ?? null,
     driver_emergency_phone: existing.driver_emergency_phone ?? null,
     driver_blood_group: existing.driver_blood_group ?? null,
+    driver_same_as_owner: existing.driver_same_as_owner ? 1 : 0,
+    driver_aadhaar_number: existing.driver_aadhaar_number ?? null,
+    driver_police_verification_expiry: existing.driver_police_verification_expiry ?? null,
+    driver_badge_expiry: existing.driver_badge_expiry ?? null,
     ownership: existing.ownership ?? null,
+    passbook_category: existing.passbook_category ?? "OWNER",
+    pan_number: existing.pan_number ?? null,
+    party_aadhaar_number: existing.party_aadhaar_number ?? null,
+    sub_vendor_code: existing.sub_vendor_code ?? null,
     make_model: existing.make_model ?? null,
     fuel_type: existing.fuel_type ?? null,
     seating_capacity: existing.seating_capacity ?? null,
@@ -231,15 +265,36 @@ export function pickVehicleFields(body, existing = {}) {
       const v = body[k];
       if (v === "" || v == null) out[k] = null;
       else if (PHONE_FIELDS.has(k)) out[k] = digits10(v) || null;
-      else out[k] = String(v);
+      else if (k === "driver_aadhaar_number" || k === "party_aadhaar_number") {
+        out[k] = String(v).replace(/\D/g, "").slice(0, 12) || null;
+      } else out[k] = String(v);
     }
   }
-  if (Object.prototype.hasOwnProperty.call(body, "ownership") || out.ownership) {
-    out.ownership = normalizeOwnershipMode(out.ownership);
+  if (Object.prototype.hasOwnProperty.call(body, "driver_same_as_owner")) {
+    out.driver_same_as_owner =
+      body.driver_same_as_owner === true ||
+      body.driver_same_as_owner === 1 ||
+      body.driver_same_as_owner === "1"
+        ? 1
+        : 0;
   }
-  if (out.ownership === "DRIVER_OWNER") {
+  if (Object.prototype.hasOwnProperty.call(body, "ownership") || out.ownership) {
+    const wasDriverOwner = String(body.ownership || existing.ownership || "").toUpperCase() === "DRIVER_OWNER";
+    out.ownership = normalizeOwnershipMode(out.ownership);
+    if (wasDriverOwner && !Object.prototype.hasOwnProperty.call(body, "driver_same_as_owner")) {
+      out.driver_same_as_owner = 1;
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(body, "passbook_category") || out.passbook_category) {
+    out.passbook_category = normalizePassbookCategory(out.passbook_category);
+  }
+  if (out.driver_same_as_owner) {
     out.driver_name = out.owner_name;
     out.driver_phone = out.owner_phone;
+    out.driver_aadhaar_number = null;
+  }
+  if (out.passbook_category === "OWNER") {
+    out.account_holder_name = out.owner_name;
   }
   if (out.account_ifsc) out.account_ifsc = String(out.account_ifsc).toUpperCase();
   if (Object.prototype.hasOwnProperty.call(body, "manufacture_year")) {

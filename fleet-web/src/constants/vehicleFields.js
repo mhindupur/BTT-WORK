@@ -1,28 +1,20 @@
 /** Vehicle detail options and empty form defaults. */
 
-/** Ownership / engagement mode when adding a vehicle. */
+/** Ownership / engagement mode — dropdown only; does not swap form sections. */
 export const OWNERSHIP_OPTIONS = [
-  {
-    value: "DRIVER_OWNER",
-    label: "Driver/Owner",
-    help: "Owner and driver are the same person. Owner name and mobile prefill driver information.",
-  },
-  {
-    value: "OWN",
-    label: "OWN",
-    help: "Vehicle owned; collect owner and driver details separately.",
-  },
-  {
-    value: "ATTACHED",
-    label: "Attached",
-    help: "Attached vehicle — collect owner, driver, and attach party details.",
-  },
-  {
-    value: "DCO",
-    label: "DCO",
-    help: "DCO engagement — collect owner, driver, and DCO party details.",
-  },
+  { value: "OWN", label: "OWN" },
+  { value: "ATTACHED", label: "Attached" },
+  { value: "DCO", label: "DCO" },
 ];
+
+/** Passbook / bank payee category — radios control which bank fields are visible. */
+export const PASSBOOK_CATEGORY_OPTIONS = [
+  { value: "OWNER", label: "Owner" },
+  { value: "CONTRACT", label: "Contract/Agreement Holder" },
+  { value: "SUB_VENDOR", label: "Sub Vendor" },
+];
+
+export const SUB_VENDOR_SELECT_OPTIONS = ["A", "B", "C", "D", "E"];
 
 export const BLOOD_GROUP_OPTIONS = [
   "A+",
@@ -63,19 +55,66 @@ export const VENDOR_TYPE_OPTIONS = [
   { value: "MULTIPLE", label: "Multiple" },
 ];
 
+const FILE_KEYS = new Set([
+  "driver_license_file",
+  "driver_license_preview_url",
+  "driver_police_file",
+  "driver_police_preview_url",
+  "driver_badge_file",
+  "driver_badge_preview_url",
+  "driver_photo_file",
+  "driver_photo_preview_url",
+  "driver_aadhaar_file",
+  "driver_aadhaar_preview_url",
+  "pan_file",
+  "pan_preview_url",
+  "passbook_file",
+  "passbook_preview_url",
+  "agreement_file",
+  "agreement_preview_url",
+  "party_aadhaar_file",
+  "party_aadhaar_preview_url",
+  "rc_preview_url",
+  "rc_file",
+]);
+
 /** Extra vehicle info fields (beyond registration / client / type). */
 export const emptyVehicleDetails = () => ({
   ownership: "",
   owner_name: "",
   owner_phone: "",
+  driver_same_as_owner: false,
   driver_name: "",
   driver_phone: "",
   driver_license_number: "",
   driver_license_expiry: "",
   driver_emergency_phone: "",
   driver_blood_group: "",
+  driver_police_verification_expiry: "",
+  driver_badge_expiry: "",
+  driver_aadhaar_number: "",
   driver_license_file: null,
   driver_license_preview_url: "",
+  driver_police_file: null,
+  driver_police_preview_url: "",
+  driver_badge_file: null,
+  driver_badge_preview_url: "",
+  driver_photo_file: null,
+  driver_photo_preview_url: "",
+  driver_aadhaar_file: null,
+  driver_aadhaar_preview_url: "",
+  passbook_category: "OWNER",
+  pan_number: "",
+  party_aadhaar_number: "",
+  sub_vendor_code: "",
+  pan_file: null,
+  pan_preview_url: "",
+  passbook_file: null,
+  passbook_preview_url: "",
+  agreement_file: null,
+  agreement_preview_url: "",
+  party_aadhaar_file: null,
+  party_aadhaar_preview_url: "",
   fuel_type: "",
   seating_capacity: "",
   registration_date: "",
@@ -110,11 +149,16 @@ export const emptyVehicleDetails = () => ({
 export function detailsFromVehicleRow(row = {}) {
   const d = emptyVehicleDetails();
   for (const k of Object.keys(d)) {
+    if (FILE_KEYS.has(k)) continue;
     if (k === "gps_installed") {
       d.gps_installed = row.gps_installed ? "1" : "0";
       continue;
     }
-    if (k === "rc_preview_url" || k === "driver_license_file" || k === "driver_license_preview_url") {
+    if (k === "driver_same_as_owner") {
+      d.driver_same_as_owner =
+        row.driver_same_as_owner === true ||
+        row.driver_same_as_owner === 1 ||
+        row.driver_same_as_owner === "1";
       continue;
     }
     if (
@@ -122,7 +166,9 @@ export function detailsFromVehicleRow(row = {}) {
       k === "attach_date" ||
       k === "registration_date" ||
       k === "registered_date" ||
-      k === "driver_license_expiry"
+      k === "driver_license_expiry" ||
+      k === "driver_police_verification_expiry" ||
+      k === "driver_badge_expiry"
     ) {
       d[k] = row[k] ? String(row[k]).slice(0, 10) : "";
       continue;
@@ -144,6 +190,11 @@ export function detailsFromVehicleRow(row = {}) {
   if (d.ownership === "OWNER") d.ownership = "OWN";
   if (d.ownership === "SUB_VENDOR") d.ownership = "ATTACHED";
   if (d.ownership === "CONTRACTUAL") d.ownership = "DCO";
+  if (d.ownership === "DRIVER_OWNER") {
+    d.ownership = "OWN";
+    d.driver_same_as_owner = true;
+  }
+  if (!d.passbook_category) d.passbook_category = "OWNER";
   return d;
 }
 
@@ -155,22 +206,39 @@ export function detailsPayload(form) {
   let ownerPhone = nullIfEmpty(form.owner_phone);
   let driverName = nullIfEmpty(form.driver_name);
   let driverPhone = nullIfEmpty(form.driver_phone);
+  const sameAsOwner = Boolean(form.driver_same_as_owner);
 
-  if (ownership === "DRIVER_OWNER") {
+  if (sameAsOwner) {
     driverName = ownerName;
     driverPhone = ownerPhone;
+  }
+
+  let accountHolder = nullIfEmpty(form.account_holder_name);
+  const passbookCategory = nullIfEmpty(form.passbook_category) || "OWNER";
+  if (passbookCategory === "OWNER") {
+    accountHolder = ownerName;
   }
 
   return {
     ownership,
     owner_name: ownerName,
     owner_phone: ownerPhone,
+    driver_same_as_owner: sameAsOwner,
     driver_name: driverName,
     driver_phone: driverPhone,
     driver_license_number: nullIfEmpty(form.driver_license_number),
     driver_license_expiry: nullIfEmpty(form.driver_license_expiry),
     driver_emergency_phone: nullIfEmpty(form.driver_emergency_phone),
     driver_blood_group: nullIfEmpty(form.driver_blood_group),
+    driver_police_verification_expiry: nullIfEmpty(form.driver_police_verification_expiry),
+    driver_badge_expiry: nullIfEmpty(form.driver_badge_expiry),
+    driver_aadhaar_number: sameAsOwner ? null : nullIfEmpty(form.driver_aadhaar_number),
+    passbook_category: passbookCategory,
+    pan_number: nullIfEmpty(form.pan_number),
+    party_aadhaar_number:
+      passbookCategory === "CONTRACT" ? nullIfEmpty(form.party_aadhaar_number) : null,
+    sub_vendor_code:
+      passbookCategory === "SUB_VENDOR" ? nullIfEmpty(form.sub_vendor_code) : null,
     fuel_type: nullIfEmpty(form.fuel_type),
     seating_capacity:
       form.seating_capacity === "" || form.seating_capacity == null
@@ -192,7 +260,7 @@ export function detailsPayload(form) {
     sub_vendor_phone: nullIfEmpty(form.sub_vendor_phone),
     contractual_name: nullIfEmpty(form.contractual_name),
     contractual_phone: nullIfEmpty(form.contractual_phone),
-    account_holder_name: nullIfEmpty(form.account_holder_name),
+    account_holder_name: accountHolder,
     account_number: nullIfEmpty(form.account_number),
     account_ifsc: nullIfEmpty(form.account_ifsc),
     account_bank_name: nullIfEmpty(form.account_bank_name),
@@ -219,23 +287,16 @@ export function fuelLabel(code) {
 }
 
 export function ownershipLabel(code) {
-  const legacy = { OWNER: "OWN", SUB_VENDOR: "Attached", CONTRACTUAL: "DCO" };
+  const legacy = {
+    OWNER: "OWN",
+    SUB_VENDOR: "Attached",
+    CONTRACTUAL: "DCO",
+    DRIVER_OWNER: "OWN",
+  };
   if (legacy[code]) return legacy[code];
   return OWNERSHIP_OPTIONS.find((o) => o.value === code)?.label || code || "—";
 }
 
-export function accountSectionTitle(ownership) {
-  if (ownership === "DRIVER_OWNER") return "Driver/Owner account details";
-  if (ownership === "OWN" || ownership === "OWNER") return "Owner account details";
-  if (ownership === "ATTACHED" || ownership === "SUB_VENDOR") return "Attached / party account details";
-  if (ownership === "DCO" || ownership === "CONTRACTUAL") return "DCO account details";
-  return "Account details";
-}
-
-export function isDriverOwnerMode(ownership) {
-  return ownership === "DRIVER_OWNER";
-}
-
-export function showsPartyContact(ownership) {
-  return ownership === "ATTACHED" || ownership === "DCO" || ownership === "SUB_VENDOR" || ownership === "CONTRACTUAL";
+export function passbookCategoryLabel(code) {
+  return PASSBOOK_CATEGORY_OPTIONS.find((o) => o.value === code)?.label || code || "—";
 }
