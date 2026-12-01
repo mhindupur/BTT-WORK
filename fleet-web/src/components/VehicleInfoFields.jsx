@@ -28,9 +28,8 @@ import {
   previewFromFile,
 } from "./DocumentPreviewPanel";
 
-const readonlyCls = `${inputCls} bg-slate-100 text-slate-600`;
-
 const inputCls = "w-full border rounded-lg px-3 py-2 bg-white";
+const readonlyCls = `${inputCls} bg-slate-100 text-slate-600`;
 const labelCls = "block text-xs font-semibold text-slate-600 mb-1";
 
 function todayISO() {
