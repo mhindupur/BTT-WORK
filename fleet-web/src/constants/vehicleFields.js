@@ -84,7 +84,26 @@ const FILE_KEYS = new Set([
   "party_aadhaar_preview_url",
   "rc_preview_url",
   "rc_file",
+  "insurance_file",
+  "insurance_preview_url",
+  "fc_file",
+  "fc_preview_url",
+  "puc_file",
+  "puc_preview_url",
+  "tax_file",
+  "tax_preview_url",
+  "permit_file",
+  "permit_preview_url",
 ]);
+
+/** Compliance uploads on induction form → vehicle_documents doc_type + expiry column. */
+export const COMPLIANCE_UPLOAD_SPECS = [
+  { docType: "INS", fileKey: "insurance_file", expiryKey: "insurance_expiry" },
+  { docType: "FC", fileKey: "fc_file", expiryKey: "fitness_expiry" },
+  { docType: "PUC", fileKey: "puc_file", expiryKey: "puc_expiry" },
+  { docType: "TAX", fileKey: "tax_file", expiryKey: "tax_expiry" },
+  { docType: "PERMIT", fileKey: "permit_file", expiryKey: "permit_expiry" },
+];
 
 /** Extra vehicle info fields (beyond registration / client / type). */
 export const emptyVehicleDetails = () => ({
@@ -123,6 +142,16 @@ export const emptyVehicleDetails = () => ({
   agreement_preview_url: "",
   party_aadhaar_file: null,
   party_aadhaar_preview_url: "",
+  insurance_file: null,
+  insurance_preview_url: "",
+  fc_file: null,
+  fc_preview_url: "",
+  puc_file: null,
+  puc_preview_url: "",
+  tax_file: null,
+  tax_preview_url: "",
+  permit_file: null,
+  permit_preview_url: "",
   fuel_type: "",
   seating_capacity: "",
   registration_date: "",

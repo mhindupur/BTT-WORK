@@ -386,6 +386,7 @@ export default function VehicleInfoFields({
   showVehicleType = true,
   showStatus = true,
   showExpirySection = true,
+  showComplianceDocs = true,
   dense = false,
   onShowPreview,
 }) {
@@ -724,23 +725,6 @@ export default function VehicleInfoFields({
             />
           </Labeled>
           <FileWithPreview
-            label="Badge document"
-            fileKey="driver_badge_file"
-            previewKey="driver_badge_preview_url"
-            value={value}
-            set={set}
-            onShowPreview={onShowPreview}
-          />
-          <Labeled label="Badge expiry date">
-            <input
-              className={inputCls}
-              type="date"
-              min={minExpiry}
-              value={value.driver_badge_expiry || ""}
-              onChange={(e) => set({ driver_badge_expiry: e.target.value })}
-            />
-          </Labeled>
-          <FileWithPreview
             label="Driver display picture"
             fileKey="driver_photo_file"
             previewKey="driver_photo_preview_url"
@@ -870,28 +854,70 @@ export default function VehicleInfoFields({
         </div>
       </div>
 
-      {showExpirySection ? (
+      {showComplianceDocs || showExpirySection ? (
         <div>
-          <div className="text-sm font-bold text-btt-navy mb-2">Certificate & permit expiry</div>
-          <p className="text-xs text-slate-500 mb-2">Expiry dates must be after today.</p>
+          <div className="text-sm font-bold text-btt-navy mb-2">Vehicle compliance documents</div>
+          <p className="text-xs text-slate-500 mb-2">
+            PDF, JPG, JPEG, or PNG. Upload shows on the right; use the eye icon to preview anytime. Expiry
+            must be after today.
+          </p>
           <div className={grid}>
             {[
-              ["insurance_expiry", "Insurance expiry"],
-              ["fitness_expiry", "Fitness certificate expiry"],
-              ["puc_expiry", "Pollution certificate expiry"],
-              ["form_49_expiry", "49 expiry"],
-              ["tax_expiry", "Tax expiry"],
-              ["permit_expiry", "Permit expiry"],
-            ].map(([key, label]) => (
-              <Labeled key={key} label={label}>
-                <input
-                  className={inputCls}
-                  type="date"
-                  min={minExpiry}
-                  value={value[key] || ""}
-                  onChange={(e) => set({ [key]: e.target.value })}
+              {
+                label: "Insurance document",
+                fileKey: "insurance_file",
+                previewKey: "insurance_preview_url",
+                expiryKey: "insurance_expiry",
+                expiryLabel: "Insurance expiry date",
+              },
+              {
+                label: "FC document",
+                fileKey: "fc_file",
+                previewKey: "fc_preview_url",
+                expiryKey: "fitness_expiry",
+                expiryLabel: "FC expiry date",
+              },
+              {
+                label: "PUC document",
+                fileKey: "puc_file",
+                previewKey: "puc_preview_url",
+                expiryKey: "puc_expiry",
+                expiryLabel: "PUC expiry date",
+              },
+              {
+                label: "Tax document",
+                fileKey: "tax_file",
+                previewKey: "tax_preview_url",
+                expiryKey: "tax_expiry",
+                expiryLabel: "Tax expiry date",
+              },
+              {
+                label: "Permit document",
+                fileKey: "permit_file",
+                previewKey: "permit_preview_url",
+                expiryKey: "permit_expiry",
+                expiryLabel: "Permit expiry date",
+              },
+            ].map((doc) => (
+              <div key={doc.fileKey} className="contents">
+                <FileWithPreview
+                  label={doc.label}
+                  fileKey={doc.fileKey}
+                  previewKey={doc.previewKey}
+                  value={value}
+                  set={set}
+                  onShowPreview={onShowPreview}
                 />
-              </Labeled>
+                <Labeled label={doc.expiryLabel}>
+                  <input
+                    className={inputCls}
+                    type="date"
+                    min={minExpiry}
+                    value={value[doc.expiryKey] || ""}
+                    onChange={(e) => set({ [doc.expiryKey]: e.target.value })}
+                  />
+                </Labeled>
+              </div>
             ))}
           </div>
         </div>

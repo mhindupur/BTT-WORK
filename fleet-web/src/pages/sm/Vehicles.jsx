@@ -7,6 +7,7 @@ import DocumentPreviewPanel from "../../components/DocumentPreviewPanel";
 import { RcBookUploadField } from "../../components/RcBookPanel";
 import VehicleInfoFields from "../../components/VehicleInfoFields";
 import {
+  COMPLIANCE_UPLOAD_SPECS,
   detailsPayload,
   emptyVehicleDetails,
 } from "../../constants/vehicleFields";
@@ -226,23 +227,41 @@ export default function SmVehicles() {
         vehicle_type_id: form.vehicle_type_id === "" ? null : Number(form.vehicle_type_id),
         ...detailsPayload(form),
       });
-      if (form.rc_file && data?.id) {
-        const fd = new FormData();
-        fd.append("file", form.rc_file);
-        fd.append("doc_type", "RC");
-        try {
-          await api.post(`/sm/vehicles/${data.id}/documents`, fd);
-        } catch (uploadEx) {
-          console.warn("RC auto-upload failed", uploadEx);
+      if (data?.id) {
+        const uploads = [];
+        if (form.rc_file) {
+          uploads.push({ file: form.rc_file, docType: "RC", expiry: "" });
+        }
+        for (const spec of COMPLIANCE_UPLOAD_SPECS) {
+          const file = form[spec.fileKey];
+          if (!file) continue;
+          uploads.push({
+            file,
+            docType: spec.docType,
+            expiry: form[spec.expiryKey] || "",
+          });
+        }
+        for (const u of uploads) {
+          const fd = new FormData();
+          fd.append("file", u.file);
+          fd.append("doc_type", u.docType);
+          if (u.expiry && isExpiryAfterToday(u.expiry)) fd.append("expiry_date", u.expiry);
+          try {
+            await api.post(`/sm/vehicles/${data.id}/documents`, fd);
+          } catch (uploadEx) {
+            console.warn(`${u.docType} auto-upload failed`, uploadEx);
+          }
         }
       }
-      setMsg(`Vehicle ${data.registration_number} saved. Upload remaining documents below.`);
+      setMsg(`Vehicle ${data.registration_number} saved. Complete any remaining documents below if needed.`);
       setForm(emptyForm());
+      setDocPreview(null);
       setShowAdd(false);
       setSidebarCollapsed(false);
       setSelectedId(data.id);
       setDocStep(0);
       await load();
+      if (data?.id) await loadDocs(data.id);
     } catch (ex) {
       const data = ex.response?.data;
       if (data?.can_reactivate && data?.inactive_vehicle_id) {
@@ -704,12 +723,12 @@ export default function SmVehicles() {
                 vehicleTypes={vehicleTypes}
                 gpsVendors={gpsVendors}
                 showStatus={false}
-                showExpirySection={false}
+                showComplianceDocs
                 onShowPreview={setDocPreview}
               />
               <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3">
-                Certificate expiry dates (insurance, fitness, PUC, tax, permit) are entered when you upload
-                each document. Older files stay in history after renewal.
+                Compliance documents uploaded here are saved with the vehicle. You can still add vehicle photo
+                or other papers in the document steps after save.
               </p>
               <div className="flex flex-wrap gap-2 justify-end">
                 <button
