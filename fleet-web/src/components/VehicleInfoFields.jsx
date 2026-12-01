@@ -88,6 +88,9 @@ function FileWithPreview({ label, accept, fileKey, previewKey, value, set, image
   );
 }
 
+/** Fields stack full-width unless the form panel itself is wide enough. */
+const bankGrid = "grid grid-cols-1 gap-3 @[32rem]:grid-cols-2";
+
 function BankDetailsSection({ value, set }) {
   const [ifscMsg, setIfscMsg] = useState("");
   const [ifscBusy, setIfscBusy] = useState(false);
@@ -156,7 +159,7 @@ function BankDetailsSection({ value, set }) {
           inputMode="numeric"
         />
       </Labeled>
-      <div className="md:col-span-2">
+      <div className="@[32rem]:col-span-2">
         <Labeled label="IFSC">
           <div className="flex flex-col sm:flex-row gap-2">
             <input
@@ -195,7 +198,7 @@ function BankDetailsSection({ value, set }) {
       <div className="mb-3">
         <div className={labelCls}>Passbook category</div>
         <div
-          className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+          className="grid grid-cols-1 @[28rem]:grid-cols-3 gap-2"
           role="radiogroup"
           aria-label="Passbook category"
         >
@@ -222,8 +225,8 @@ function BankDetailsSection({ value, set }) {
         </div>
       </div>
 
-      {category === "OWNER" ? (
-        <div className="grid md:grid-cols-2 gap-3">
+          {category === "OWNER" ? (
+        <div className={bankGrid}>
           <Labeled label="Name in passbook" hint="Filled from vehicle owner name">
             <input
               className={`${inputCls} bg-slate-100 text-slate-600`}
@@ -251,7 +254,7 @@ function BankDetailsSection({ value, set }) {
       ) : null}
 
       {category === "CONTRACT" ? (
-        <div className="grid md:grid-cols-2 gap-3">
+        <div className={bankGrid}>
           <Labeled label="Name in passbook">
             <input
               className={inputCls}
@@ -303,7 +306,7 @@ function BankDetailsSection({ value, set }) {
       ) : null}
 
       {category === "SUB_VENDOR" ? (
-        <div className="grid md:grid-cols-2 gap-3">
+        <div className={bankGrid}>
           <Labeled label="Select Sub Vendor">
             <select
               className={inputCls}
@@ -340,7 +343,11 @@ export default function VehicleInfoFields({
   dense = false,
 }) {
   const set = (patch) => onChange({ ...value, ...patch });
-  const grid = dense ? "grid sm:grid-cols-2 gap-3" : "grid md:grid-cols-3 gap-3";
+  // Use container width (not viewport): when RC preview is widened, fields stay
+  // single-column full width instead of squeezing into 2–3 columns.
+  const grid = dense
+    ? "grid grid-cols-1 gap-3 @[28rem]:grid-cols-2"
+    : "grid grid-cols-1 gap-3 @[36rem]:grid-cols-2";
   const gpsOn = value.gps_installed === true || value.gps_installed === 1 || value.gps_installed === "1";
   const ownership = value.ownership || "";
   const sameAsOwner = Boolean(value.driver_same_as_owner);
@@ -423,7 +430,7 @@ export default function VehicleInfoFields({
   }
 
   return (
-    <div className="space-y-4 min-w-0">
+    <div className="@container space-y-4 min-w-0 w-full">
       <div>
         <div className="text-sm font-bold text-btt-navy mb-2">Vehicle information</div>
         <div className={grid}>

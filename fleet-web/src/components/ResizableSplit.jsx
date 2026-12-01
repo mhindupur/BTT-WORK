@@ -52,7 +52,7 @@ export default function ResizableSplit({
       className={`flex flex-col xl:flex-row items-stretch w-full min-w-0 min-h-0 gap-0 ${className}`}
     >
       <div
-        className="min-w-0 w-full xl:w-auto xl:h-full min-h-0"
+        className="@container min-w-0 w-full xl:w-auto xl:h-full min-h-0"
         style={{ flexBasis: `${leftPct}%`, flexGrow: 0, flexShrink: 0 }}
       >
         {left}
