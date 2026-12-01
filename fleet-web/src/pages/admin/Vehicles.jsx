@@ -550,8 +550,8 @@ export default function AdminVehicles() {
               </button>
             </div>
 
-            <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(240px,38%)] gap-4 items-start">
-              <form onSubmit={saveEdit} className="space-y-4 min-w-0">
+            <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(280px,42%)] gap-4 items-stretch min-h-[70vh]">
+              <form onSubmit={saveEdit} className="space-y-4 min-w-0 overflow-y-auto max-h-[75vh] pr-1">
                 <RcBookUploadField value={editing} onChange={setEditing} onShowPreview={setEditPreview} />
                 <select
                   className="w-full border rounded-lg px-3 py-2"

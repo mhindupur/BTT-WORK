@@ -85,8 +85,8 @@ export default function DocumentPreviewPanel({ preview, emptyHint }) {
   const pdf = url ? isPdfPreview(url, preview?.file) : false;
 
   return (
-    <aside className="rounded-2xl border border-slate-200 bg-slate-50 p-3 min-h-[320px] xl:sticky xl:top-4 h-fit w-full min-w-0 flex flex-col">
-      <div className="flex flex-wrap items-start justify-between gap-2 mb-1">
+    <aside className="rounded-2xl border border-slate-200 bg-slate-50 p-3 w-full min-w-0 min-h-[50vh] h-full xl:min-h-0 flex flex-col overflow-hidden">
+      <div className="flex flex-wrap items-start justify-between gap-2 mb-1 shrink-0">
         <div className="min-w-0">
           <div className="text-sm font-bold text-btt-navy truncate">{title}</div>
           {fileName ? (
@@ -106,7 +106,7 @@ export default function DocumentPreviewPanel({ preview, emptyHint }) {
           </a>
         ) : null}
       </div>
-      <p className="text-xs text-slate-500 mb-3">
+      <p className="text-xs text-slate-500 mb-3 shrink-0">
         Upload a file on the left to preview here, or click the eye icon on any uploaded section.
       </p>
       {url ? (
@@ -114,17 +114,19 @@ export default function DocumentPreviewPanel({ preview, emptyHint }) {
           <iframe
             title={title}
             src={url}
-            className="w-full h-[min(78vh,820px)] rounded-lg bg-white border flex-1"
+            className="w-full flex-1 min-h-0 rounded-lg bg-white border"
           />
         ) : (
-          <img
-            src={url}
-            alt={fileName || title}
-            className="w-full max-h-[min(78vh,820px)] object-contain rounded-lg bg-white border"
-          />
+          <div className="flex-1 min-h-0 rounded-lg bg-white border overflow-auto flex items-center justify-center">
+            <img
+              src={url}
+              alt={fileName || title}
+              className="max-w-full max-h-full object-contain"
+            />
+          </div>
         )
       ) : (
-        <div className="h-64 flex items-center justify-center text-sm text-slate-400 border border-dashed rounded-lg bg-white px-4 text-center">
+        <div className="flex-1 min-h-[16rem] flex items-center justify-center text-sm text-slate-400 border border-dashed rounded-lg bg-white px-4 text-center">
           {emptyHint ||
             "Choose a file (PDF, JPG, JPEG, PNG), then it appears here. Use the preview icon to switch documents."}
         </div>

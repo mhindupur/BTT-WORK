@@ -49,10 +49,10 @@ export default function ResizableSplit({
   return (
     <div
       ref={rootRef}
-      className={`flex flex-col xl:flex-row items-stretch w-full min-w-0 min-h-0 gap-0 ${className}`}
+      className={`flex flex-col xl:flex-row items-stretch w-full min-w-0 min-h-0 gap-0 xl:h-[calc(100dvh-5.5rem)] ${className}`}
     >
       <div
-        className="@container min-w-0 w-full xl:w-auto xl:h-full min-h-0"
+        className="@container min-w-0 w-full xl:w-auto xl:h-full min-h-0 xl:overflow-y-auto"
         style={{ flexBasis: `${leftPct}%`, flexGrow: 0, flexShrink: 0 }}
       >
         {left}
@@ -77,7 +77,9 @@ export default function ResizableSplit({
       >
         <span className="h-16 w-1 rounded-full bg-slate-300 group-hover:bg-btt-navy group-active:bg-btt-green transition" />
       </div>
-      <div className="min-w-0 flex-1 w-full mt-4 xl:mt-0 xl:h-full min-h-0">{right}</div>
+      <div className="min-w-0 flex-1 w-full mt-4 xl:mt-0 xl:h-full min-h-0 flex flex-col">
+        {right}
+      </div>
     </div>
   );
 }
