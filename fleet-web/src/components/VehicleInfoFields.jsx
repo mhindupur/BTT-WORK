@@ -88,8 +88,11 @@ function FileWithPreview({ label, accept, fileKey, previewKey, value, set, image
   );
 }
 
-/** Fields stack full-width unless the form panel itself is wide enough. */
-const bankGrid = "grid grid-cols-1 gap-3 @[32rem]:grid-cols-2";
+/**
+ * Responsive to the form panel width (container queries), not the viewport.
+ * Narrow panel (wide PDF preview) → 1 col; wider form → 2 cols.
+ */
+const bankGrid = "grid grid-cols-1 gap-3 @md:grid-cols-2";
 
 function BankDetailsSection({ value, set }) {
   const [ifscMsg, setIfscMsg] = useState("");
@@ -159,7 +162,7 @@ function BankDetailsSection({ value, set }) {
           inputMode="numeric"
         />
       </Labeled>
-      <div className="@[32rem]:col-span-2">
+      <div className="@md:col-span-2">
         <Labeled label="IFSC">
           <div className="flex flex-col sm:flex-row gap-2">
             <input
@@ -198,7 +201,7 @@ function BankDetailsSection({ value, set }) {
       <div className="mb-3">
         <div className={labelCls}>Passbook category</div>
         <div
-          className="grid grid-cols-1 @[28rem]:grid-cols-3 gap-2"
+          className="grid grid-cols-1 @md:grid-cols-3 gap-2"
           role="radiogroup"
           aria-label="Passbook category"
         >
@@ -343,11 +346,12 @@ export default function VehicleInfoFields({
   dense = false,
 }) {
   const set = (patch) => onChange({ ...value, ...patch });
-  // Use container width (not viewport): when RC preview is widened, fields stay
-  // single-column full width instead of squeezing into 2–3 columns.
+  // Panel-width responsive (not viewport):
+  // - wide form / small PDF preview → 2–3 columns (horizontal)
+  // - narrow form / large PDF preview → 1 column (vertical, full width)
   const grid = dense
-    ? "grid grid-cols-1 gap-3 @[28rem]:grid-cols-2"
-    : "grid grid-cols-1 gap-3 @[36rem]:grid-cols-2";
+    ? "grid grid-cols-1 gap-3 @sm:grid-cols-2 @xl:grid-cols-3"
+    : "grid grid-cols-1 gap-3 @md:grid-cols-2 @2xl:grid-cols-3";
   const gpsOn = value.gps_installed === true || value.gps_installed === 1 || value.gps_installed === "1";
   const ownership = value.ownership || "";
   const sameAsOwner = Boolean(value.driver_same_as_owner);
