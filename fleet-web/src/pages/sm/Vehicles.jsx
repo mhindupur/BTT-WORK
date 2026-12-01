@@ -3,7 +3,8 @@ import api, { mediaUrl } from "../../api";
 import DocUploadCard from "../../components/DocUploadCard";
 import ListToolbar from "../../components/ListToolbar";
 import ResizableSplit from "../../components/ResizableSplit";
-import { RcBookPreviewPanel, RcBookUploadField } from "../../components/RcBookPanel";
+import DocumentPreviewPanel from "../../components/DocumentPreviewPanel";
+import { RcBookUploadField } from "../../components/RcBookPanel";
 import VehicleInfoFields from "../../components/VehicleInfoFields";
 import {
   detailsPayload,
@@ -71,6 +72,7 @@ export default function SmVehicles() {
   const { setSidebarCollapsed } = useLayoutChrome();
   const [rows, setRows] = useState([]);
   const [form, setForm] = useState(() => emptyForm());
+  const [docPreview, setDocPreview] = useState(null);
   const [showAdd, setShowAdd] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [docs, setDocs] = useState([]);
@@ -197,6 +199,7 @@ export default function SmVehicles() {
 
   function resetAddForm() {
     setForm(emptyForm());
+    setDocPreview(null);
     setShowAdd(false);
     setReactivateOffer(null);
     setSidebarCollapsed(false);
@@ -611,7 +614,16 @@ export default function SmVehicles() {
             showAdd ? "border border-slate-300 bg-white text-slate-700" : "bg-btt-navy text-white"
           }`}
           onClick={() => {
-            setShowAdd((v) => !v);
+            setShowAdd((v) => {
+              const next = !v;
+              if (!next) {
+                setForm(emptyForm());
+                setDocPreview(null);
+              } else {
+                setDocPreview(null);
+              }
+              return next;
+            });
             setErr("");
             setMsg("");
             if (showAdd) setForm(emptyForm());
@@ -648,7 +660,7 @@ export default function SmVehicles() {
                 Step 1: vehicle details. After save, upload documents and expiry dates. Menu is collapsed to
                 give more room for the RC preview — expand anytime.
               </p>
-              <RcBookUploadField value={form} onChange={setForm} />
+              <RcBookUploadField value={form} onChange={setForm} onShowPreview={setDocPreview} />
               <Field label="Vehicle number (Reg No) *">
                 <input
                   className="w-full border-2 border-slate-200 rounded-xl px-3 py-3 text-base uppercase font-mono"
@@ -693,6 +705,7 @@ export default function SmVehicles() {
                 gpsVendors={gpsVendors}
                 showStatus={false}
                 showExpirySection={false}
+                onShowPreview={setDocPreview}
               />
               <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3">
                 Certificate expiry dates (insurance, fitness, PUC, tax, permit) are entered when you upload
@@ -712,7 +725,7 @@ export default function SmVehicles() {
               </div>
             </form>
           }
-          right={<RcBookPreviewPanel value={form} />}
+          right={<DocumentPreviewPanel preview={docPreview} />}
         />
       )}
 

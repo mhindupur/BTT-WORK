@@ -13,11 +13,16 @@ import {
 } from "../constants/vehicleFields";
 import { minExpiryISODate } from "../utils/dateRules";
 import { digits10 } from "../utils/phone";
+import {
+  PreviewIconButton,
+  UPLOAD_ACCEPT_DOCS,
+  UPLOAD_ACCEPT_IMAGES,
+  isAllowedUploadFile,
+  previewFromFile,
+} from "./DocumentPreviewPanel";
 
 const inputCls = "w-full border rounded-lg px-3 py-2 bg-white";
 const labelCls = "block text-xs font-semibold text-slate-600 mb-1";
-const ACCEPT_DOCS = "image/*,application/pdf,.pdf,.jpg,.jpeg,.png";
-const ACCEPT_IMAGES = "image/*,.jpg,.jpeg,.png";
 
 function todayISO() {
   return new Date().toISOString().slice(0, 10);
@@ -51,38 +56,68 @@ function dlNumberOnly(v) {
     .replace(/[^A-Z0-9]/g, "");
 }
 
-/** File input + Open / Preview when a local file or URL is present. */
-function FileWithPreview({ label, accept, fileKey, previewKey, value, set, imageOnly = false }) {
+/** File input; choosing a file auto-previews on the right; eye icon re-opens anytime. */
+function FileWithPreview({
+  label,
+  accept,
+  fileKey,
+  previewKey,
+  value,
+  set,
+  imageOnly = false,
+  onShowPreview,
+}) {
   const file = value[fileKey];
-  const url = value[previewKey] || (file ? URL.createObjectURL(file) : "");
+  const url = value[previewKey] || "";
+  const hasFile = Boolean(file || url);
+
+  function showPreview(nextFile = file, nextUrl = url) {
+    if (!nextFile && !nextUrl) {
+      window.alert("Choose a file first, then click preview.");
+      return;
+    }
+    onShowPreview?.(previewFromFile(nextFile, label, nextUrl || ""));
+  }
 
   function onFile(next) {
     if (!next) {
       set({ [fileKey]: null, [previewKey]: "" });
       return;
     }
-    set({ [fileKey]: next, [previewKey]: URL.createObjectURL(next) });
+    if (!isAllowedUploadFile(next, { imageOnly })) {
+      window.alert(
+        imageOnly
+          ? `${label} must be JPG, JPEG, or PNG.`
+          : `${label} must be PDF, JPG, JPEG, or PNG.`
+      );
+      return;
+    }
+    const nextUrl = URL.createObjectURL(next);
+    set({ [fileKey]: next, [previewKey]: nextUrl });
+    onShowPreview?.(previewFromFile(next, label, nextUrl));
   }
 
   return (
     <div>
       <Labeled label={label}>
-        <input
-          className={inputCls}
-          type="file"
-          accept={accept || (imageOnly ? ACCEPT_IMAGES : ACCEPT_DOCS)}
-          onChange={(e) => onFile(e.target.files?.[0] || null)}
-        />
+        <div className="flex items-center gap-2">
+          <input
+            className={`${inputCls} min-w-0`}
+            type="file"
+            accept={accept || (imageOnly ? UPLOAD_ACCEPT_IMAGES : UPLOAD_ACCEPT_DOCS)}
+            onChange={(e) => onFile(e.target.files?.[0] || null)}
+          />
+          <PreviewIconButton
+            disabled={!hasFile}
+            title={`Preview ${label}`}
+            onClick={() => showPreview()}
+          />
+        </div>
       </Labeled>
-      {url ? (
-        <a
-          href={url}
-          target="_blank"
-          rel="noreferrer"
-          className="mt-1 inline-block text-xs font-semibold text-btt-navy underline"
-        >
-          Open / Preview
-        </a>
+      {hasFile && file?.name ? (
+        <span className="mt-1 block text-[11px] text-slate-500 truncate" title={file.name}>
+          {file.name}
+        </span>
       ) : null}
     </div>
   );
@@ -94,7 +129,7 @@ function FileWithPreview({ label, accept, fileKey, previewKey, value, set, image
  */
 const bankGrid = "grid grid-cols-1 gap-3 @md:grid-cols-2";
 
-function BankDetailsSection({ value, set }) {
+function BankDetailsSection({ value, set, onShowPreview }) {
   const [ifscMsg, setIfscMsg] = useState("");
   const [ifscBusy, setIfscBusy] = useState(false);
   const category = value.passbook_category || "OWNER";
@@ -244,6 +279,7 @@ function BankDetailsSection({ value, set }) {
             previewKey="pan_preview_url"
             value={value}
             set={set}
+            onShowPreview={onShowPreview}
           />
           <FileWithPreview
             label="Passbook document"
@@ -251,6 +287,7 @@ function BankDetailsSection({ value, set }) {
             previewKey="passbook_preview_url"
             value={value}
             set={set}
+            onShowPreview={onShowPreview}
           />
           {sharedBankFields}
         </div>
@@ -272,6 +309,7 @@ function BankDetailsSection({ value, set }) {
             previewKey="pan_preview_url"
             value={value}
             set={set}
+            onShowPreview={onShowPreview}
           />
           <FileWithPreview
             label="Passbook document"
@@ -279,6 +317,7 @@ function BankDetailsSection({ value, set }) {
             previewKey="passbook_preview_url"
             value={value}
             set={set}
+            onShowPreview={onShowPreview}
           />
           <FileWithPreview
             label="Agreement document"
@@ -286,6 +325,7 @@ function BankDetailsSection({ value, set }) {
             previewKey="agreement_preview_url"
             value={value}
             set={set}
+            onShowPreview={onShowPreview}
           />
           <FileWithPreview
             label="2nd party Aadhaar document"
@@ -293,6 +333,7 @@ function BankDetailsSection({ value, set }) {
             previewKey="party_aadhaar_preview_url"
             value={value}
             set={set}
+            onShowPreview={onShowPreview}
           />
           <Labeled label="2nd party Aadhaar number">
             <input
@@ -344,6 +385,7 @@ export default function VehicleInfoFields({
   showStatus = true,
   showExpirySection = true,
   dense = false,
+  onShowPreview,
 }) {
   const set = (patch) => onChange({ ...value, ...patch });
   // Panel-width responsive (not viewport):
@@ -577,6 +619,7 @@ export default function VehicleInfoFields({
             previewKey="driver_license_preview_url"
             value={value}
             set={set}
+            onShowPreview={onShowPreview}
           />
           <Labeled label="DL expiry date">
             <input
@@ -622,6 +665,7 @@ export default function VehicleInfoFields({
             previewKey="driver_police_preview_url"
             value={value}
             set={set}
+            onShowPreview={onShowPreview}
           />
           <Labeled label="Police verification expiry date">
             <input
@@ -638,6 +682,7 @@ export default function VehicleInfoFields({
             previewKey="driver_badge_preview_url"
             value={value}
             set={set}
+            onShowPreview={onShowPreview}
           />
           <Labeled label="Badge expiry date">
             <input
@@ -655,6 +700,7 @@ export default function VehicleInfoFields({
             value={value}
             set={set}
             imageOnly
+            onShowPreview={onShowPreview}
           />
           {!sameAsOwner ? (
             <>
@@ -664,6 +710,7 @@ export default function VehicleInfoFields({
                 previewKey="driver_aadhaar_preview_url"
                 value={value}
                 set={set}
+                onShowPreview={onShowPreview}
               />
               <Labeled label="Driver Aadhaar number">
                 <input
@@ -680,7 +727,7 @@ export default function VehicleInfoFields({
         </div>
       </div>
 
-      <BankDetailsSection value={value} set={set} />
+      <BankDetailsSection value={value} set={set} onShowPreview={onShowPreview} />
 
       <div>
         <div className="text-sm font-bold text-btt-navy mb-2">Additional vehicle details</div>

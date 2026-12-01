@@ -3,7 +3,8 @@ import api from "../../api";
 import DonutChart from "../../components/DonutChart";
 import ListToolbar from "../../components/ListToolbar";
 import ResizableSplit from "../../components/ResizableSplit";
-import { RcBookPreviewPanel, RcBookUploadField } from "../../components/RcBookPanel";
+import DocumentPreviewPanel from "../../components/DocumentPreviewPanel";
+import { RcBookUploadField } from "../../components/RcBookPanel";
 import VehicleInfoFields from "../../components/VehicleInfoFields";
 import { APPROVAL_STATUS_LABEL } from "../../constants/vehicleDocs";
 import {
@@ -39,6 +40,8 @@ export default function AdminVehicles() {
   const [rows, setRows] = useState([]);
   const [clients, setClients] = useState([]);
   const [form, setForm] = useState(emptyForm);
+  const [docPreview, setDocPreview] = useState(null);
+  const [editPreview, setEditPreview] = useState(null);
   const [showAdd, setShowAdd] = useState(false);
   const [formErr, setFormErr] = useState("");
   const [editing, setEditing] = useState(null);
@@ -164,6 +167,7 @@ export default function AdminVehicles() {
         ...detailsPayload(form),
       });
       setForm(emptyForm());
+      setDocPreview(null);
       setShowAdd(false);
       setFormErr("");
       load();
@@ -174,6 +178,7 @@ export default function AdminVehicles() {
 
   function openEdit(row) {
     setEditErr("");
+    setEditPreview(null);
     const sm = smForSite(clients, row.client_id);
     setEditing({
       id: row.id,
@@ -206,6 +211,7 @@ export default function AdminVehicles() {
         ...detailsPayload(editing),
       });
       setEditing(null);
+      setEditPreview(null);
       load();
     } catch (ex) {
       setEditErr(ex.response?.data?.error || ex.message);
@@ -234,10 +240,15 @@ export default function AdminVehicles() {
             setShowAdd((v) => {
               const next = !v;
               setSidebarCollapsed(next);
+              if (!next) {
+                setForm(emptyForm());
+                setDocPreview(null);
+              } else {
+                setDocPreview(null);
+              }
               return next;
             });
             setFormErr("");
-            if (showAdd) setForm(emptyForm());
           }}
           aria-expanded={showAdd}
         >
@@ -301,7 +312,7 @@ export default function AdminVehicles() {
                   the RC preview.
                 </p>
 
-                <RcBookUploadField value={form} onChange={setForm} />
+                <RcBookUploadField value={form} onChange={setForm} onShowPreview={setDocPreview} />
 
                 <div className="grid md:grid-cols-2 gap-3">
                   <select
@@ -344,6 +355,7 @@ export default function AdminVehicles() {
                   onChange={setForm}
                   vehicleTypes={vehicleTypes}
                   gpsVendors={gpsVendors}
+                  onShowPreview={setDocPreview}
                 />
 
                 {formErr && <p className="text-red-600 text-sm">{formErr}</p>}
@@ -354,6 +366,7 @@ export default function AdminVehicles() {
                     onClick={() => {
                       setShowAdd(false);
                       setForm(emptyForm());
+                      setDocPreview(null);
                       setFormErr("");
                       setSidebarCollapsed(false);
                     }}
@@ -366,7 +379,7 @@ export default function AdminVehicles() {
                 </div>
               </form>
             }
-            right={<RcBookPreviewPanel value={form} />}
+            right={<DocumentPreviewPanel preview={docPreview} />}
           />
         </div>
       )}
@@ -528,7 +541,10 @@ export default function AdminVehicles() {
               <button
                 type="button"
                 className="text-slate-500 hover:text-slate-800"
-                onClick={() => setEditing(null)}
+                onClick={() => {
+                  setEditing(null);
+                  setEditPreview(null);
+                }}
               >
                 ✕
               </button>
@@ -536,7 +552,7 @@ export default function AdminVehicles() {
 
             <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(240px,38%)] gap-4 items-start">
               <form onSubmit={saveEdit} className="space-y-4 min-w-0">
-                <RcBookUploadField value={editing} onChange={setEditing} />
+                <RcBookUploadField value={editing} onChange={setEditing} onShowPreview={setEditPreview} />
                 <select
                   className="w-full border rounded-lg px-3 py-2"
                   value={editing.client_id}
@@ -579,6 +595,7 @@ export default function AdminVehicles() {
                   vehicleTypes={vehicleTypes}
                   gpsVendors={gpsVendors}
                   dense
+                  onShowPreview={setEditPreview}
                 />
 
                 {editErr && <p className="text-red-600 text-sm">{editErr}</p>}
@@ -586,7 +603,10 @@ export default function AdminVehicles() {
                   <button
                     type="button"
                     className="px-4 py-2 rounded-lg border border-slate-300"
-                    onClick={() => setEditing(null)}
+                    onClick={() => {
+                      setEditing(null);
+                      setEditPreview(null);
+                    }}
                   >
                     Cancel
                   </button>
@@ -595,7 +615,7 @@ export default function AdminVehicles() {
                   </button>
                 </div>
               </form>
-              <RcBookPreviewPanel value={editing} />
+              <DocumentPreviewPanel preview={editPreview} />
             </div>
           </div>
         </div>
