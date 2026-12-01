@@ -16,12 +16,19 @@ import {
 import { minExpiryISODate } from "../utils/dateRules";
 import { digits10 } from "../utils/phone";
 import {
+  LIFETIME_TAX_EXPIRY,
+  addYearsMinusOneDay,
+  vehicleAgeYears,
+} from "../utils/vehicleReg";
+import {
   PreviewIconButton,
   UPLOAD_ACCEPT_DOCS,
   UPLOAD_ACCEPT_IMAGES,
   isAllowedUploadFile,
   previewFromFile,
 } from "./DocumentPreviewPanel";
+
+const readonlyCls = `${inputCls} bg-slate-100 text-slate-600`;
 
 const inputCls = "w-full border rounded-lg px-3 py-2 bg-white";
 const labelCls = "block text-xs font-semibold text-slate-600 mb-1";
@@ -135,6 +142,7 @@ function BankDetailsSection({ value, set, onShowPreview }) {
   const [ifscMsg, setIfscMsg] = useState("");
   const [ifscBusy, setIfscBusy] = useState(false);
   const category = value.passbook_category || "OWNER";
+  const ifscVerified = Boolean(value.ifsc_verified);
 
   async function verifyIfsc() {
     const code = String(value.account_ifsc || "")
@@ -148,16 +156,19 @@ function BankDetailsSection({ value, set, onShowPreview }) {
     setIfscMsg("");
     try {
       const { data } = await api.get(`/ifsc/${code}`);
-      set({
-        account_ifsc: code,
-        account_bank_name: data.BANK || data.bank || data.bank_name || value.account_bank_name || "",
-      });
+      const bank = data.BANK || data.bank || data.bank_name || "";
       const branch = data.BRANCH || data.branch || "";
       const city = data.CITY || data.city || "";
-      setIfscMsg(
-        [data.BANK || data.bank, branch, city].filter(Boolean).join(" · ") || "IFSC verified"
-      );
+      set({
+        account_ifsc: code,
+        account_bank_name: bank,
+        account_branch: branch,
+        account_city: city,
+        ifsc_verified: true,
+      });
+      setIfscMsg([bank, branch, city].filter(Boolean).join(" · ") || "IFSC verified");
     } catch (e) {
+      set({ ifsc_verified: false });
       setIfscMsg(e?.response?.data?.error || e.message || "IFSC verification failed");
     } finally {
       setIfscBusy(false);
@@ -174,6 +185,55 @@ function BankDetailsSection({ value, set, onShowPreview }) {
 
   const sharedBankFields = (
     <>
+      <div className="@md:col-span-2">
+        <Labeled label="IFSC">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              className={`${inputCls} font-mono uppercase flex-1`}
+              value={value.account_ifsc || ""}
+              onChange={(e) => {
+                setIfscMsg("");
+                set({
+                  account_ifsc: e.target.value
+                    .toUpperCase()
+                    .replace(/[^A-Z0-9]/g, "")
+                    .slice(0, 11),
+                  ifsc_verified: false,
+                  account_bank_name: "",
+                  account_branch: "",
+                  account_city: "",
+                });
+              }}
+              placeholder="e.g. HDFC0001234"
+              maxLength={11}
+            />
+            <button
+              type="button"
+              onClick={verifyIfsc}
+              disabled={ifscBusy}
+              className="px-4 py-2 rounded-lg bg-btt-navy text-white text-sm font-semibold whitespace-nowrap disabled:opacity-60"
+            >
+              {ifscBusy ? "Verifying…" : "Verify IFSC"}
+            </button>
+          </div>
+        </Labeled>
+        {ifscMsg ? <p className="mt-1 text-xs text-slate-600">{ifscMsg}</p> : null}
+      </div>
+      <Labeled label="Bank name" hint={ifscVerified ? "Filled from IFSC" : "Verify IFSC to fill"}>
+        <input
+          className={readonlyCls}
+          value={value.account_bank_name || ""}
+          readOnly
+          disabled
+          placeholder="—"
+        />
+      </Labeled>
+      <Labeled label="Branch">
+        <input className={readonlyCls} value={value.account_branch || ""} readOnly disabled placeholder="—" />
+      </Labeled>
+      <Labeled label="City">
+        <input className={readonlyCls} value={value.account_city || ""} readOnly disabled placeholder="—" />
+      </Labeled>
       <Labeled label="PAN number">
         <input
           className={`${inputCls} font-mono uppercase`}
@@ -199,36 +259,6 @@ function BankDetailsSection({ value, set, onShowPreview }) {
           inputMode="numeric"
         />
       </Labeled>
-      <div className="@md:col-span-2">
-        <Labeled label="IFSC">
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              className={`${inputCls} font-mono uppercase flex-1`}
-              value={value.account_ifsc || ""}
-              onChange={(e) => {
-                setIfscMsg("");
-                set({
-                  account_ifsc: e.target.value
-                    .toUpperCase()
-                    .replace(/[^A-Z0-9]/g, "")
-                    .slice(0, 11),
-                });
-              }}
-              placeholder="e.g. HDFC0001234"
-              maxLength={11}
-            />
-            <button
-              type="button"
-              onClick={verifyIfsc}
-              disabled={ifscBusy}
-              className="px-4 py-2 rounded-lg bg-btt-navy text-white text-sm font-semibold whitespace-nowrap disabled:opacity-60"
-            >
-              {ifscBusy ? "Verifying…" : "Verify IFSC"}
-            </button>
-          </div>
-        </Labeled>
-        {ifscMsg ? <p className="mt-1 text-xs text-slate-600">{ifscMsg}</p> : null}
-      </div>
     </>
   );
 
@@ -402,6 +432,12 @@ export default function VehicleInfoFields({
   const companyOwned = isCompanyOwnedOwnership(ownership);
   const sameAsOwner = Boolean(value.driver_same_as_owner);
   const minExpiry = minExpiryISODate();
+  const regDate = value.registered_date || "";
+  const ageYears = regDate != null && regDate !== "" ? vehicleAgeYears(regDate) : null;
+  const age = ageYears == null ? null : Math.max(0, ageYears);
+  const fcUploadRequired = age != null && age > 2;
+  const pucUploadRequired = age != null && age > 1;
+  const lifetimeTax = Boolean(value.lifetime_tax);
 
   useEffect(() => {
     const today = todayISO();
@@ -416,6 +452,26 @@ export default function VehicleInfoFields({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** Keep FC/PUC auto-expiry in sync when Registered Date changes. */
+  useEffect(() => {
+    if (!regDate) return;
+    const a = vehicleAgeYears(regDate);
+    const years = a == null ? null : Math.max(0, a);
+    const patch = {};
+    if (years != null && years <= 2) {
+      patch.fitness_expiry = addYearsMinusOneDay(regDate, 2);
+      patch.fc_file = null;
+      patch.fc_preview_url = "";
+    }
+    if (years != null && years <= 1) {
+      patch.puc_expiry = addYearsMinusOneDay(regDate, 1);
+      patch.puc_file = null;
+      patch.puc_preview_url = "";
+    }
+    if (Object.keys(patch).length) set(patch);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [regDate]);
 
   function onVehicleTypeChange(rawId) {
     const patch = { vehicle_type_id: rawId };
@@ -546,6 +602,24 @@ export default function VehicleInfoFields({
               onChange={onOwnerPhoneChange}
               className={inputCls}
               required
+            />
+          </Labeled>
+          <FileWithPreview
+            label="Owner Aadhaar document"
+            fileKey="owner_aadhaar_file"
+            previewKey="owner_aadhaar_preview_url"
+            value={value}
+            set={set}
+            onShowPreview={onShowPreview}
+          />
+          <Labeled label="Owner Aadhaar number">
+            <input
+              className={`${inputCls} font-mono`}
+              value={value.owner_aadhaar_number || ""}
+              onChange={(e) => set({ owner_aadhaar_number: digitsOnly(e.target.value, 12) })}
+              inputMode="numeric"
+              maxLength={12}
+              placeholder="12 digits"
             />
           </Labeled>
         </div>
@@ -858,67 +932,154 @@ export default function VehicleInfoFields({
         <div>
           <div className="text-sm font-bold text-btt-navy mb-2">Vehicle compliance documents</div>
           <p className="text-xs text-slate-500 mb-2">
-            PDF, JPG, JPEG, or PNG. Upload shows on the right; use the eye icon to preview anytime. Expiry
-            must be after today.
+            PDF, JPG, JPEG, or PNG. Upload shows on the right; use the eye icon anytime. FC/PUC upload
+            rules follow Registered Date age.
           </p>
           <div className={grid}>
-            {[
-              {
-                label: "Insurance document",
-                fileKey: "insurance_file",
-                previewKey: "insurance_preview_url",
-                expiryKey: "insurance_expiry",
-                expiryLabel: "Insurance expiry date",
-              },
-              {
-                label: "FC document",
-                fileKey: "fc_file",
-                previewKey: "fc_preview_url",
-                expiryKey: "fitness_expiry",
-                expiryLabel: "FC expiry date",
-              },
-              {
-                label: "PUC document",
-                fileKey: "puc_file",
-                previewKey: "puc_preview_url",
-                expiryKey: "puc_expiry",
-                expiryLabel: "PUC expiry date",
-              },
-              {
-                label: "Tax document",
-                fileKey: "tax_file",
-                previewKey: "tax_preview_url",
-                expiryKey: "tax_expiry",
-                expiryLabel: "Tax expiry date",
-              },
-              {
-                label: "Permit document",
-                fileKey: "permit_file",
-                previewKey: "permit_preview_url",
-                expiryKey: "permit_expiry",
-                expiryLabel: "Permit expiry date",
-              },
-            ].map((doc) => (
-              <div key={doc.fileKey} className="contents">
-                <FileWithPreview
-                  label={doc.label}
-                  fileKey={doc.fileKey}
-                  previewKey={doc.previewKey}
-                  value={value}
-                  set={set}
-                  onShowPreview={onShowPreview}
-                />
-                <Labeled label={doc.expiryLabel}>
-                  <input
-                    className={inputCls}
-                    type="date"
-                    min={minExpiry}
-                    value={value[doc.expiryKey] || ""}
-                    onChange={(e) => set({ [doc.expiryKey]: e.target.value })}
-                  />
-                </Labeled>
+            <FileWithPreview
+              label="Insurance document"
+              fileKey="insurance_file"
+              previewKey="insurance_preview_url"
+              value={value}
+              set={set}
+              onShowPreview={onShowPreview}
+            />
+            <Labeled label="Insurance expiry date">
+              <input
+                className={inputCls}
+                type="date"
+                min={minExpiry}
+                value={value.insurance_expiry || ""}
+                onChange={(e) => set({ insurance_expiry: e.target.value })}
+              />
+            </Labeled>
+
+            {fcUploadRequired ? (
+              <FileWithPreview
+                label="FC document"
+                fileKey="fc_file"
+                previewKey="fc_preview_url"
+                value={value}
+                set={set}
+                onShowPreview={onShowPreview}
+              />
+            ) : (
+              <div className="text-xs text-slate-500 self-center">
+                FC upload not required (registration age ≤ 2 years). Expiry is auto-calculated.
               </div>
-            ))}
+            )}
+            <Labeled
+              label="FC expiry date"
+              hint={
+                !fcUploadRequired && regDate
+                  ? `Auto: Registered Date + 2 years − 1 day`
+                  : undefined
+              }
+            >
+              <input
+                className={!fcUploadRequired ? readonlyCls : inputCls}
+                type="date"
+                min={fcUploadRequired ? minExpiry : undefined}
+                value={value.fitness_expiry || ""}
+                readOnly={!fcUploadRequired}
+                disabled={!fcUploadRequired}
+                onChange={(e) => {
+                  if (fcUploadRequired) set({ fitness_expiry: e.target.value });
+                }}
+              />
+            </Labeled>
+
+            {pucUploadRequired ? (
+              <FileWithPreview
+                label="PUC document"
+                fileKey="puc_file"
+                previewKey="puc_preview_url"
+                value={value}
+                set={set}
+                onShowPreview={onShowPreview}
+              />
+            ) : (
+              <div className="text-xs text-slate-500 self-center">
+                PUC upload not required (registration age ≤ 1 year). Expiry is auto-calculated.
+              </div>
+            )}
+            <Labeled
+              label="PUC expiry date"
+              hint={
+                !pucUploadRequired && regDate
+                  ? `Auto: Registered Date + 1 year − 1 day`
+                  : undefined
+              }
+            >
+              <input
+                className={!pucUploadRequired ? readonlyCls : inputCls}
+                type="date"
+                min={pucUploadRequired ? minExpiry : undefined}
+                value={value.puc_expiry || ""}
+                readOnly={!pucUploadRequired}
+                disabled={!pucUploadRequired}
+                onChange={(e) => {
+                  if (pucUploadRequired) set({ puc_expiry: e.target.value });
+                }}
+              />
+            </Labeled>
+
+            <FileWithPreview
+              label="Tax document"
+              fileKey="tax_file"
+              previewKey="tax_preview_url"
+              value={value}
+              set={set}
+              onShowPreview={onShowPreview}
+            />
+            <div>
+              <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 cursor-pointer mb-2">
+                <input
+                  type="checkbox"
+                  className="rounded border-slate-300"
+                  checked={lifetimeTax}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    set({
+                      lifetime_tax: on,
+                      tax_expiry: on ? LIFETIME_TAX_EXPIRY : "",
+                    });
+                  }}
+                />
+                Lifetime Tax
+              </label>
+              <Labeled label="Tax expiry date">
+                <input
+                  className={lifetimeTax ? readonlyCls : inputCls}
+                  type="date"
+                  min={lifetimeTax ? undefined : minExpiry}
+                  value={value.tax_expiry || ""}
+                  readOnly={lifetimeTax}
+                  disabled={lifetimeTax}
+                  onChange={(e) => {
+                    if (!lifetimeTax) set({ tax_expiry: e.target.value });
+                  }}
+                />
+              </Labeled>
+            </div>
+
+            <FileWithPreview
+              label="Permit document"
+              fileKey="permit_file"
+              previewKey="permit_preview_url"
+              value={value}
+              set={set}
+              onShowPreview={onShowPreview}
+            />
+            <Labeled label="Permit expiry date">
+              <input
+                className={inputCls}
+                type="date"
+                min={minExpiry}
+                value={value.permit_expiry || ""}
+                onChange={(e) => set({ permit_expiry: e.target.value })}
+              />
+            </Labeled>
           </div>
         </div>
       ) : null}

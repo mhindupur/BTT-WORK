@@ -94,6 +94,8 @@ const FILE_KEYS = new Set([
   "tax_preview_url",
   "permit_file",
   "permit_preview_url",
+  "owner_aadhaar_file",
+  "owner_aadhaar_preview_url",
 ]);
 
 /** Compliance uploads on induction form → vehicle_documents doc_type + expiry column. */
@@ -110,7 +112,10 @@ export const emptyVehicleDetails = () => ({
   ownership: "",
   owner_name: "",
   owner_phone: "",
-  driver_same_as_owner: false,
+  owner_aadhaar_number: "",
+  owner_aadhaar_file: null,
+  owner_aadhaar_preview_url: "",
+  driver_same_as_owner: true,
   driver_name: "",
   driver_phone: "",
   driver_license_number: "",
@@ -166,6 +171,10 @@ export const emptyVehicleDetails = () => ({
   account_number: "",
   account_ifsc: "",
   account_bank_name: "",
+  account_branch: "",
+  account_city: "",
+  ifsc_verified: false,
+  lifetime_tax: false,
   engine_number: "",
   chassis_number: "",
   ac_type: "AC",
@@ -191,11 +200,11 @@ export function detailsFromVehicleRow(row = {}) {
       d.gps_installed = row.gps_installed ? "1" : "0";
       continue;
     }
-    if (k === "driver_same_as_owner") {
-      d.driver_same_as_owner =
-        row.driver_same_as_owner === true ||
-        row.driver_same_as_owner === 1 ||
-        row.driver_same_as_owner === "1";
+    if (k === "driver_same_as_owner" || k === "lifetime_tax" || k === "ifsc_verified") {
+      d[k] =
+        row[k] === true ||
+        row[k] === 1 ||
+        row[k] === "1";
       continue;
     }
     if (
@@ -264,6 +273,8 @@ export function detailsPayload(form) {
     owner_name: ownerName,
     owner_phone: ownerPhone,
     driver_same_as_owner: sameAsOwner,
+    owner_aadhaar_number: nullIfEmpty(form.owner_aadhaar_number),
+    lifetime_tax: Boolean(form.lifetime_tax),
     driver_name: driverName,
     driver_phone: driverPhone,
     driver_license_number: nullIfEmpty(form.driver_license_number),
@@ -304,6 +315,8 @@ export function detailsPayload(form) {
     account_number: nullIfEmpty(form.account_number),
     account_ifsc: nullIfEmpty(form.account_ifsc),
     account_bank_name: nullIfEmpty(form.account_bank_name),
+    account_branch: nullIfEmpty(form.account_branch),
+    account_city: nullIfEmpty(form.account_city),
     engine_number: nullIfEmpty(form.engine_number),
     chassis_number: nullIfEmpty(form.chassis_number),
     ac_type: nullIfEmpty(form.ac_type) || "AC",

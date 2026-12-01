@@ -91,6 +91,9 @@ const VEHICLE_STRING_FIELDS = [
   "account_number",
   "account_ifsc",
   "account_bank_name",
+  "account_branch",
+  "account_city",
+  "owner_aadhaar_number",
   "engine_number",
   "chassis_number",
   "ac_type",
@@ -164,7 +167,8 @@ export async function persistDriverExtraFields(execute, vehicleId, f) {
       driver_emergency_phone=?, driver_blood_group=?,
       driver_same_as_owner=?, driver_aadhaar_number=?,
       driver_police_verification_expiry=?, driver_badge_expiry=?,
-      passbook_category=?, pan_number=?, party_aadhaar_number=?, sub_vendor_code=?
+      passbook_category=?, pan_number=?, party_aadhaar_number=?, sub_vendor_code=?,
+      lifetime_tax=?, owner_aadhaar_number=?, account_branch=?, account_city=?
      WHERE id=?`,
     [
       f.driver_license_number ?? null,
@@ -179,6 +183,10 @@ export async function persistDriverExtraFields(execute, vehicleId, f) {
       f.pan_number ?? null,
       f.party_aadhaar_number ?? null,
       f.sub_vendor_code ?? null,
+      f.lifetime_tax ? 1 : 0,
+      f.owner_aadhaar_number ?? null,
+      f.account_branch ?? null,
+      f.account_city ?? null,
       vehicleId,
     ]
   );
@@ -243,6 +251,10 @@ export function pickVehicleFields(body, existing = {}) {
     account_number: existing.account_number ?? null,
     account_ifsc: existing.account_ifsc ?? null,
     account_bank_name: existing.account_bank_name ?? null,
+    account_branch: existing.account_branch ?? null,
+    account_city: existing.account_city ?? null,
+    owner_aadhaar_number: existing.owner_aadhaar_number ?? null,
+    lifetime_tax: existing.lifetime_tax ? 1 : 0,
     engine_number: existing.engine_number ?? null,
     chassis_number: existing.chassis_number ?? null,
     ac_type: existing.ac_type ?? null,
@@ -265,7 +277,11 @@ export function pickVehicleFields(body, existing = {}) {
       const v = body[k];
       if (v === "" || v == null) out[k] = null;
       else if (PHONE_FIELDS.has(k)) out[k] = digits10(v) || null;
-      else if (k === "driver_aadhaar_number" || k === "party_aadhaar_number") {
+      else if (
+        k === "driver_aadhaar_number" ||
+        k === "party_aadhaar_number" ||
+        k === "owner_aadhaar_number"
+      ) {
         out[k] = String(v).replace(/\D/g, "").slice(0, 12) || null;
       } else out[k] = String(v);
     }
@@ -277,6 +293,13 @@ export function pickVehicleFields(body, existing = {}) {
       body.driver_same_as_owner === "1"
         ? 1
         : 0;
+  }
+  if (Object.prototype.hasOwnProperty.call(body, "lifetime_tax")) {
+    out.lifetime_tax =
+      body.lifetime_tax === true || body.lifetime_tax === 1 || body.lifetime_tax === "1" ? 1 : 0;
+  }
+  if (out.lifetime_tax) {
+    out.tax_expiry = "2900-01-01";
   }
   if (Object.prototype.hasOwnProperty.call(body, "ownership") || out.ownership) {
     const wasDriverOwner = String(body.ownership || existing.ownership || "").toUpperCase() === "DRIVER_OWNER";
