@@ -4,12 +4,14 @@ import PhoneInput from "./PhoneInput";
 import {
   AC_TYPE_OPTIONS,
   BLOOD_GROUP_OPTIONS,
+  BTT_OWNER_NAME,
   FUEL_TYPE_OPTIONS,
   GPS_OPTIONS,
   OWNERSHIP_OPTIONS,
   PASSBOOK_CATEGORY_OPTIONS,
   SEATING_OPTIONS,
   SUB_VENDOR_SELECT_OPTIONS,
+  isCompanyOwnedOwnership,
 } from "../constants/vehicleFields";
 import { minExpiryISODate } from "../utils/dateRules";
 import { digits10 } from "../utils/phone";
@@ -396,6 +398,7 @@ export default function VehicleInfoFields({
     : "grid grid-cols-1 gap-3 @md:grid-cols-2 @2xl:grid-cols-3";
   const gpsOn = value.gps_installed === true || value.gps_installed === 1 || value.gps_installed === "1";
   const ownership = value.ownership || "";
+  const companyOwned = isCompanyOwnedOwnership(ownership);
   const sameAsOwner = Boolean(value.driver_same_as_owner);
   const minExpiry = minExpiryISODate();
 
@@ -425,12 +428,31 @@ export default function VehicleInfoFields({
     set(patch);
   }
 
-  function onOwnerNameChange(name) {
-    const patch = { owner_name: name };
+  function applyOwnerNameSideEffects(name, patch) {
     if (sameAsOwner) patch.driver_name = name;
     if ((value.passbook_category || "OWNER") === "OWNER") {
       patch.account_holder_name = name;
     }
+  }
+
+  function onOwnershipChange(next) {
+    const patch = { ownership: next };
+    if (isCompanyOwnedOwnership(next)) {
+      patch.owner_name = BTT_OWNER_NAME;
+      applyOwnerNameSideEffects(BTT_OWNER_NAME, patch);
+    } else if (next === "ATTACHED") {
+      const cleared =
+        !value.owner_name || value.owner_name === BTT_OWNER_NAME ? "" : value.owner_name;
+      patch.owner_name = cleared;
+      applyOwnerNameSideEffects(cleared, patch);
+    }
+    set(patch);
+  }
+
+  function onOwnerNameChange(name) {
+    if (companyOwned) return;
+    const patch = { owner_name: name };
+    applyOwnerNameSideEffects(name, patch);
     set(patch);
   }
 
@@ -477,6 +499,57 @@ export default function VehicleInfoFields({
 
   return (
     <div className="@container space-y-4 min-w-0 w-full">
+      {/* Ownership + owner sit first so they appear directly under Vehicle number (Reg No). */}
+      <div>
+        <div className="text-sm font-bold text-btt-navy mb-2">Ownership</div>
+        <div className={grid}>
+          <Labeled label="Ownership *">
+            <select
+              className={inputCls}
+              value={ownership}
+              onChange={(e) => onOwnershipChange(e.target.value)}
+              required
+            >
+              <option value="">Select ownership</option>
+              {OWNERSHIP_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </Labeled>
+
+          <Labeled
+            label="Owner name *"
+            hint={
+              companyOwned
+                ? "Filled automatically for Owned / DCO"
+                : ownership === "ATTACHED"
+                  ? "Enter attached owner name"
+                  : undefined
+            }
+          >
+            <input
+              className={`${inputCls}${companyOwned ? " bg-slate-100 text-slate-600" : ""}`}
+              value={value.owner_name || ""}
+              onChange={(e) => onOwnerNameChange(e.target.value)}
+              placeholder={companyOwned ? BTT_OWNER_NAME : "Owner full name"}
+              readOnly={companyOwned}
+              disabled={companyOwned}
+              required
+            />
+          </Labeled>
+          <Labeled label="Owner contact number *">
+            <PhoneInput
+              value={value.owner_phone || ""}
+              onChange={onOwnerPhoneChange}
+              className={inputCls}
+              required
+            />
+          </Labeled>
+        </div>
+      </div>
+
       <div>
         <div className="text-sm font-bold text-btt-navy mb-2">Vehicle information</div>
         <div className={grid}>
@@ -529,7 +602,11 @@ export default function VehicleInfoFields({
             <input
               className={`${inputCls} font-mono uppercase`}
               value={value.chassis_number || ""}
-              onChange={(e) => set({ chassis_number: e.target.value.toUpperCase() })}
+              onChange={(e) =>
+                set({
+                  chassis_number: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""),
+                })
+              }
               placeholder="From RC preview"
             />
           </Labeled>
@@ -538,42 +615,12 @@ export default function VehicleInfoFields({
             <input
               className={`${inputCls} font-mono uppercase`}
               value={value.engine_number || ""}
-              onChange={(e) => set({ engine_number: e.target.value.toUpperCase() })}
+              onChange={(e) =>
+                set({
+                  engine_number: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""),
+                })
+              }
               placeholder="From RC preview"
-            />
-          </Labeled>
-
-          <Labeled label="Ownership *">
-            <select
-              className={inputCls}
-              value={ownership}
-              onChange={(e) => set({ ownership: e.target.value })}
-              required
-            >
-              <option value="">Select ownership</option>
-              {OWNERSHIP_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </Labeled>
-
-          <Labeled label="Owner name *">
-            <input
-              className={inputCls}
-              value={value.owner_name || ""}
-              onChange={(e) => onOwnerNameChange(e.target.value)}
-              placeholder="Owner full name"
-              required
-            />
-          </Labeled>
-          <Labeled label="Owner contact number *">
-            <PhoneInput
-              value={value.owner_phone || ""}
-              onChange={onOwnerPhoneChange}
-              className={inputCls}
-              required
             />
           </Labeled>
         </div>

@@ -2,10 +2,18 @@
 
 /** Ownership / engagement mode — dropdown only; does not swap form sections. */
 export const OWNERSHIP_OPTIONS = [
-  { value: "OWN", label: "OWN" },
+  { value: "OWN", label: "Owned" },
   { value: "ATTACHED", label: "Attached" },
   { value: "DCO", label: "DCO" },
 ];
+
+/** Auto-filled owner name when Ownership is Owned or DCO. */
+export const BTT_OWNER_NAME = "Basaveshwara Tours and Travels";
+
+export function isCompanyOwnedOwnership(ownership) {
+  const v = String(ownership || "").toUpperCase();
+  return v === "OWN" || v === "OWNER" || v === "DCO";
+}
 
 /** Passbook / bank payee category — radios control which bank fields are visible. */
 export const PASSBOOK_CATEGORY_OPTIONS = [
@@ -194,6 +202,9 @@ export function detailsFromVehicleRow(row = {}) {
     d.ownership = "OWN";
     d.driver_same_as_owner = true;
   }
+  if (isCompanyOwnedOwnership(d.ownership) && !d.owner_name) {
+    d.owner_name = BTT_OWNER_NAME;
+  }
   if (!d.passbook_category) d.passbook_category = "OWNER";
   return d;
 }
@@ -288,10 +299,11 @@ export function fuelLabel(code) {
 
 export function ownershipLabel(code) {
   const legacy = {
-    OWNER: "OWN",
+    OWNER: "Owned",
+    OWN: "Owned",
     SUB_VENDOR: "Attached",
     CONTRACTUAL: "DCO",
-    DRIVER_OWNER: "OWN",
+    DRIVER_OWNER: "Owned",
   };
   if (legacy[code]) return legacy[code];
   return OWNERSHIP_OPTIONS.find((o) => o.value === code)?.label || code || "—";
