@@ -42,7 +42,10 @@ export default function AdminVehicleApprovals() {
       api.get("/admin/dashboard/summary").catch(() => ({ data: null })),
     ]);
     setRows(pending.data);
-    setNotifications(notes.data);
+    // Keep Vehicle approvals focused on submissions — expiry WhatsApp alerts live under Doc reminders
+    setNotifications(
+      (notes.data || []).filter((n) => String(n.type || "") !== "doc_expiry_reminder")
+    );
     const segs = (dash.data?.charts?.by_approval || []).map((s) => ({
       ...s,
       label: APPROVAL_LABEL[s.label] || s.label,

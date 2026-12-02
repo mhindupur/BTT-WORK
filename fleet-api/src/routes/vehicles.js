@@ -741,7 +741,7 @@ sm.post("/:id/submit", async (req, res) => {
   }
   const today = new Date();
   const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-  const needsExpiryTypes = new Set(["RC", "INS", "FC", "PUC", "TAX", "PERMIT"]);
+  const needsExpiryTypes = new Set(["INS", "FC", "PUC", "TAX", "PERMIT"]);
   for (const d of docs) {
     if (!needsExpiryTypes.has(String(d.doc_type || "").toUpperCase())) continue;
     const exp = d.expiry_date ? String(d.expiry_date).slice(0, 10) : "";

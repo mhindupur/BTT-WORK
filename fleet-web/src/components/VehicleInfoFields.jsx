@@ -233,22 +233,6 @@ function BankDetailsSection({ value, set, onShowPreview }) {
       <Labeled label="City">
         <input className={readonlyCls} value={value.account_city || ""} readOnly disabled placeholder="—" />
       </Labeled>
-      <Labeled label="PAN number">
-        <input
-          className={`${inputCls} font-mono uppercase`}
-          value={value.pan_number || ""}
-          onChange={(e) =>
-            set({
-              pan_number: e.target.value
-                .toUpperCase()
-                .replace(/[^A-Z0-9]/g, "")
-                .slice(0, 10),
-            })
-          }
-          placeholder="PAN"
-          maxLength={10}
-        />
-      </Labeled>
       <Labeled label="Account number">
         <input
           className={`${inputCls} font-mono`}
@@ -259,6 +243,25 @@ function BankDetailsSection({ value, set, onShowPreview }) {
         />
       </Labeled>
     </>
+  );
+
+  const panNumberField = (
+    <Labeled label="PAN number">
+      <input
+        className={`${inputCls} font-mono uppercase`}
+        value={value.pan_number || ""}
+        onChange={(e) =>
+          set({
+            pan_number: e.target.value
+              .toUpperCase()
+              .replace(/[^A-Z0-9]/g, "")
+              .slice(0, 10),
+          })
+        }
+        placeholder="PAN"
+        maxLength={10}
+      />
+    </Labeled>
   );
 
   return (
@@ -312,6 +315,7 @@ function BankDetailsSection({ value, set, onShowPreview }) {
             set={set}
             onShowPreview={onShowPreview}
           />
+          {panNumberField}
           <FileWithPreview
             label="Passbook document"
             fileKey="passbook_file"
@@ -342,6 +346,7 @@ function BankDetailsSection({ value, set, onShowPreview }) {
             set={set}
             onShowPreview={onShowPreview}
           />
+          {panNumberField}
           <FileWithPreview
             label="Passbook document"
             fileKey="passbook_file"
