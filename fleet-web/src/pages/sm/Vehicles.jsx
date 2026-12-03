@@ -14,7 +14,13 @@ import {
 import { useLayoutChrome } from "../../layoutChrome";
 import { downloadExcel, excelStamp } from "../../utils/exportExcel";
 import { isExpiryAfterToday } from "../../utils/dateRules";
-import { formatRegInput, isSlaExceeded, normalizeVehicleRegistration } from "../../utils/vehicleReg";
+import {
+  fitnessUploadRequired,
+  formatRegInput,
+  isSlaExceeded,
+  normalizeVehicleRegistration,
+  pucUploadRequired,
+} from "../../utils/vehicleReg";
 import {
   APPROVAL_STATUS_LABEL,
   OPTIONAL_DOC_SECTIONS,
@@ -89,9 +95,19 @@ export default function SmVehicles() {
   const [msg, setMsg] = useState("");
   const [reactivateOffer, setReactivateOffer] = useState(null);
 
+  const selected = rows.find((r) => Number(r.id) === Number(selectedId));
+  const regForProof = selected?.registered_date || selected?.registration_date || "";
+  const requiredDocSections = useMemo(() => {
+    return PRIMARY_DOC_SECTIONS.filter((s) => {
+      if (s.type === "FC" && regForProof && !fitnessUploadRequired(regForProof)) return false;
+      if (s.type === "PUC" && regForProof && !pucUploadRequired(regForProof)) return false;
+      return true;
+    });
+  }, [regForProof]);
+
   const activeSections = useMemo(
-    () => (includeOptional ? [...PRIMARY_DOC_SECTIONS, ...OPTIONAL_DOC_SECTIONS] : PRIMARY_DOC_SECTIONS),
-    [includeOptional]
+    () => (includeOptional ? [...requiredDocSections, ...OPTIONAL_DOC_SECTIONS] : requiredDocSections),
+    [includeOptional, requiredDocSections]
   );
 
   async function load() {
@@ -128,7 +144,6 @@ export default function SmVehicles() {
     setIncludeOptional(false);
   }, [selectedId]);
 
-  const selected = rows.find((r) => Number(r.id) === Number(selectedId));
   const canEditDocs =
     selected && ["draft", "rejected", "pending_review"].includes(selected.approval_status);
 
@@ -186,7 +201,7 @@ export default function SmVehicles() {
     });
   }
 
-  const uploadedPrimary = PRIMARY_DOC_SECTIONS.filter((s) => docsByType[s.type]).length;
+  const uploadedPrimary = requiredDocSections.filter((s) => docsByType[s.type]).length;
   const currentSection = activeSections[Math.min(docStep, Math.max(activeSections.length - 1, 0))];
 
   useEffect(() => {
@@ -474,7 +489,13 @@ export default function SmVehicles() {
             })}
           </div>
           <div className="text-sm font-semibold text-slate-700">
-            Required docs: {uploadedPrimary}/{PRIMARY_DOC_SECTIONS.length}
+            Required docs: {uploadedPrimary}/{requiredDocSections.length}
+            {regForProof && !fitnessUploadRequired(regForProof) ? (
+              <span className="ml-2 font-normal text-slate-500">· RC covers FC</span>
+            ) : null}
+            {regForProof && !pucUploadRequired(regForProof) ? (
+              <span className="ml-2 font-normal text-slate-500">· RC covers PUC</span>
+            ) : null}
           </div>
         </div>
 

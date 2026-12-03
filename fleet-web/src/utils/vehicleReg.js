@@ -81,6 +81,45 @@ export function addYearsMinusOneDay(isoDate, years) {
   return `${yy}-${mm}-${dd}`;
 }
 
+function todayISOLocal(asOf = new Date()) {
+  const y = asOf.getFullYear();
+  const m = String(asOf.getMonth() + 1).padStart(2, "0");
+  const d = String(asOf.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * RC Book covers Fitness (FC) while today is on/before Registered Date + 2 years − 1 day.
+ * Outside that window a separate FC upload is required.
+ */
+export function rcCoversFitness(registeredDate, asOf = new Date()) {
+  const until = addYearsMinusOneDay(registeredDate, 2);
+  if (!until) return false;
+  return todayISOLocal(asOf) <= until;
+}
+
+/**
+ * RC Book covers PUC while today is on/before Registered Date + 1 year − 1 day.
+ * Outside that window a separate PUC upload is required.
+ */
+export function rcCoversPuc(registeredDate, asOf = new Date()) {
+  const until = addYearsMinusOneDay(registeredDate, 1);
+  if (!until) return false;
+  return todayISOLocal(asOf) <= until;
+}
+
+/** True when a separate FC document upload is required. */
+export function fitnessUploadRequired(registeredDate, asOf = new Date()) {
+  if (!registeredDate) return false;
+  return !rcCoversFitness(registeredDate, asOf);
+}
+
+/** True when a separate PUC document upload is required. */
+export function pucUploadRequired(registeredDate, asOf = new Date()) {
+  if (!registeredDate) return false;
+  return !rcCoversPuc(registeredDate, asOf);
+}
+
 export const LIFETIME_TAX_EXPIRY = "2900-01-01";
 
 export function isSlaExceeded(row) {

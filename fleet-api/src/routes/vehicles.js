@@ -4,7 +4,7 @@ import path from "path";
 import fs from "fs";
 import { query, queryOne, execute } from "../db.js";
 import { requireAuth, requireAdmin, requireSiteManager } from "../middleware/auth.js";
-import { normalizeVehicleRegistration } from "../utils/vehicleReg.js";
+import { normalizeVehicleRegistration, rcCoversFitness, rcCoversPuc } from "../utils/vehicleReg.js";
 import { assertVehicleSla, SLA_SELECT } from "../utils/vehicleSla.js";
 import { isValidDocType, VEHICLE_DOC_TYPES, DOC_TYPE_VEHICLE_DATE } from "../constants/vehicleDocs.js";
 import {
@@ -741,9 +741,15 @@ sm.post("/:id/submit", async (req, res) => {
   }
   const today = new Date();
   const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const regProof = existing.registered_date || existing.registration_date || null;
+  const hasRc = docs.some((d) => String(d.doc_type || "").toUpperCase() === "RC");
   const needsExpiryTypes = new Set(["INS", "FC", "PUC", "TAX", "PERMIT"]);
   for (const d of docs) {
-    if (!needsExpiryTypes.has(String(d.doc_type || "").toUpperCase())) continue;
+    const dtype = String(d.doc_type || "").toUpperCase();
+    if (!needsExpiryTypes.has(dtype)) continue;
+    // Within RC proof windows, separate FC/PUC files are optional — skip their expiry gate.
+    if (dtype === "FC" && hasRc && rcCoversFitness(regProof, today)) continue;
+    if (dtype === "PUC" && hasRc && rcCoversPuc(regProof, today)) continue;
     const exp = d.expiry_date ? String(d.expiry_date).slice(0, 10) : "";
     if (!exp || exp <= todayIso) {
       return res.status(400).json({

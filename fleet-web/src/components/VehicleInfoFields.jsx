@@ -18,7 +18,8 @@ import { digits10 } from "../utils/phone";
 import {
   LIFETIME_TAX_EXPIRY,
   addYearsMinusOneDay,
-  vehicleAgeYears,
+  fitnessUploadRequired,
+  pucUploadRequired as isPucUploadRequired,
 } from "../utils/vehicleReg";
 import {
   PreviewIconButton,
@@ -490,10 +491,8 @@ export default function VehicleInfoFields({
   const sameAsOwner = Boolean(value.driver_same_as_owner);
   const minExpiry = minExpiryISODate();
   const regDate = value.registered_date || "";
-  const ageYears = regDate != null && regDate !== "" ? vehicleAgeYears(regDate) : null;
-  const age = ageYears == null ? null : Math.max(0, ageYears);
-  const fcUploadRequired = age != null && age > 2;
-  const pucUploadRequired = age != null && age > 1;
+  const fcUploadRequired = fitnessUploadRequired(regDate);
+  const pucUploadRequired = isPucUploadRequired(regDate);
   const lifetimeTax = Boolean(value.lifetime_tax);
 
   useEffect(() => {
@@ -508,18 +507,16 @@ export default function VehicleInfoFields({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** Keep FC/PUC auto-expiry in sync when Registered Date changes. */
+  /** Keep FC/PUC auto-expiry in sync when Registered Date changes (RC-as-proof windows). */
   useEffect(() => {
     if (!regDate) return;
-    const a = vehicleAgeYears(regDate);
-    const years = a == null ? null : Math.max(0, a);
     const patch = {};
-    if (years != null && years <= 2) {
+    if (!fitnessUploadRequired(regDate)) {
       patch.fitness_expiry = addYearsMinusOneDay(regDate, 2);
       patch.fc_file = null;
       patch.fc_preview_url = "";
     }
-    if (years != null && years <= 1) {
+    if (!isPucUploadRequired(regDate)) {
       patch.puc_expiry = addYearsMinusOneDay(regDate, 1);
       patch.puc_file = null;
       patch.puc_preview_url = "";
@@ -878,8 +875,8 @@ export default function VehicleInfoFields({
         <div>
           <div className="text-sm font-bold text-btt-navy mb-2">Vehicle compliance documents</div>
           <p className="text-xs text-slate-500 mb-2">
-            PDF, JPG, JPEG, or PNG. Upload shows on the right; use the eye icon anytime. FC/PUC upload
-            rules follow Registered Date age.
+            PDF, JPG, JPEG, or PNG. Upload shows on the right; use the eye icon anytime. Within the first
+            year / two years from Registered Date, the RC Book is accepted as PUC / FC proof.
           </p>
           <div className={grid}>
             <FileWithPreview
@@ -910,15 +907,17 @@ export default function VehicleInfoFields({
                 onShowPreview={onShowPreview}
               />
             ) : (
-              <div className="text-xs text-slate-500 self-center">
-                FC upload not required (registration age ≤ 2 years). Expiry is auto-calculated.
+              <div className="text-xs text-slate-600 self-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                {regDate
+                  ? `RC Book is accepted as FC proof until ${addYearsMinusOneDay(regDate, 2)} (Registered Date + 2 years − 1 day). Separate FC upload not required.`
+                  : "Set Registered Date to apply RC-as-FC proof rules."}
               </div>
             )}
             <Labeled
               label="FC expiry date"
               hint={
                 !fcUploadRequired && regDate
-                  ? `Auto: Registered Date + 2 years − 1 day`
+                  ? `Auto from RC: Registered Date + 2 years − 1 day`
                   : undefined
               }
             >
@@ -945,15 +944,17 @@ export default function VehicleInfoFields({
                 onShowPreview={onShowPreview}
               />
             ) : (
-              <div className="text-xs text-slate-500 self-center">
-                PUC upload not required (registration age ≤ 1 year). Expiry is auto-calculated.
+              <div className="text-xs text-slate-600 self-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                {regDate
+                  ? `RC Book is accepted as PUC proof until ${addYearsMinusOneDay(regDate, 1)} (Registered Date + 1 year − 1 day). Separate PUC upload not required.`
+                  : "Set Registered Date to apply RC-as-PUC proof rules."}
               </div>
             )}
             <Labeled
               label="PUC expiry date"
               hint={
                 !pucUploadRequired && regDate
-                  ? `Auto: Registered Date + 1 year − 1 day`
+                  ? `Auto from RC: Registered Date + 1 year − 1 day`
                   : undefined
               }
             >
