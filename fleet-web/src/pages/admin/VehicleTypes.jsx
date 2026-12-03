@@ -26,7 +26,7 @@ export default function AdminVehicleTypes() {
   const filteredRows = useMemo(() => {
     return rows.filter((r) => {
       if (activeFilter === "active" && !r.is_active) return false;
-      if (activeFilter === "disabled" && r.is_active) return false;
+      if (activeFilter === "inactive" && r.is_active) return false;
       return matchSearch(r, search, ["name", "code", "passenger_count"]);
     });
   }, [rows, search, activeFilter]);
@@ -40,7 +40,7 @@ export default function AdminVehicleTypes() {
         { header: "Name", value: (r) => r.name || "" },
         { header: "Code", value: (r) => r.code || "" },
         { header: "Passengers", value: (r) => r.passenger_count ?? "" },
-        { header: "Status", value: (r) => (r.is_active ? "Active" : "Disabled") },
+        { header: "Status", value: (r) => (r.is_active ? "Active" : "Inactive") },
       ],
     });
   }
@@ -182,7 +182,7 @@ export default function AdminVehicleTypes() {
               options: [
                 { value: "", label: "All statuses" },
                 { value: "active", label: "Active" },
-                { value: "disabled", label: "Disabled" },
+                { value: "inactive", label: "Inactive" },
               ],
             },
           ]}
@@ -200,8 +200,10 @@ export default function AdminVehicleTypes() {
             </tr>
           </thead>
           <tbody>
-            {filteredRows.map((r) => (
-              <tr key={r.id} className={`border-t ${r.is_active ? "" : "bg-slate-50 text-slate-500"}`}>
+            {filteredRows.map((r) => {
+              const active = Boolean(r.is_active);
+              return (
+              <tr key={r.id} className={`border-t ${active ? "" : "bg-slate-50"}`}>
                 <td className="p-3 font-medium">
                   {r.name}
                   {r.passenger_count != null ? (
@@ -213,10 +215,10 @@ export default function AdminVehicleTypes() {
                 <td className="p-3">
                   <span
                     className={`px-2 py-0.5 rounded text-xs font-semibold ${
-                      r.is_active ? "bg-green-100 text-green-800" : "bg-slate-200 text-slate-700"
+                      active ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
                     }`}
                   >
-                    {r.is_active ? "Active" : "Disabled"}
+                    {active ? "Active" : "Inactive"}
                   </span>
                 </td>
                 <td className="p-3">
@@ -232,7 +234,7 @@ export default function AdminVehicleTypes() {
                       Passengers
                     </button>
                     <button type="button" className="text-slate-700 font-medium hover:underline" onClick={() => toggleActive(r)}>
-                      {r.is_active ? "Disable" : "Enable"}
+                      {active ? "Set inactive" : "Set active"}
                     </button>
                     <button type="button" className="text-red-700 font-medium hover:underline" onClick={() => remove(r)}>
                       Delete
@@ -240,7 +242,8 @@ export default function AdminVehicleTypes() {
                   </div>
                 </td>
               </tr>
-            ))}
+              );
+            })}
             {!filteredRows.length && (
               <tr>
                 <td colSpan={5} className="p-4 text-slate-500">

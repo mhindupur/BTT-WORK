@@ -338,7 +338,7 @@ export default function AdminAccountManagers() {
                 <td className="p-3">
                   <span
                     className={`text-xs font-semibold px-2 py-0.5 rounded ${
-                      active ? "bg-green-100 text-green-800" : "bg-slate-200 text-slate-700"
+                      active ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
                     }`}
                   >
                     {active ? "Active" : "Inactive"}

@@ -52,6 +52,9 @@ export default function AdminVehicles() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [siteFilter, setSiteFilter] = useState("");
+  const [activeFilter, setActiveFilter] = useState("");
+  const [listMsg, setListMsg] = useState("");
+  const [listErr, setListErr] = useState("");
 
   async function load() {
     const [v, c, vt, gv, dash] = await Promise.all([
@@ -88,6 +91,9 @@ export default function AdminVehicles() {
 
   const filteredRows = useMemo(() => {
     return rows.filter((r) => {
+      const active = !(r.is_active === 0 || r.is_active === false);
+      if (activeFilter === "active" && !active) return false;
+      if (activeFilter === "inactive" && active) return false;
       if (statusFilter && r.approval_status !== statusFilter) return false;
       if (siteFilter) {
         const label = r.site_code ? `${r.client_name} (${r.site_code})` : r.client_name;
@@ -109,7 +115,7 @@ export default function AdminVehicles() {
         "approval_status",
       ]);
     });
-  }, [rows, search, statusFilter, siteFilter]);
+  }, [rows, search, statusFilter, siteFilter, activeFilter]);
 
   function exportVehicles() {
     downloadExcel({
@@ -123,8 +129,12 @@ export default function AdminVehicles() {
         { header: "Year", value: (r) => r.manufacture_year || "" },
         { header: "Ownership", value: (r) => ownershipLabel(r.ownership) },
         {
-          header: "Status",
+          header: "Approval",
           value: (r) => APPROVAL_STATUS_LABEL[r.approval_status] || r.approval_status || "",
+        },
+        {
+          header: "Active",
+          value: (r) => (r.is_active === 0 || r.is_active === false ? "Inactive" : "Active"),
         },
         { header: "Site", value: (r) => r.client_name || "" },
         { header: "Site code", value: (r) => r.site_code || "" },
@@ -190,6 +200,44 @@ export default function AdminVehicles() {
       is_active: row.is_active !== 0 && row.is_active !== false,
       ...detailsFromVehicleRow(row),
     });
+  }
+
+  async function toggleVehicleActive(row) {
+    const active = !(row.is_active === 0 || row.is_active === false);
+    setListErr("");
+    setListMsg("");
+    try {
+      await api.patch(`/admin/vehicles/${row.id}`, { is_active: active ? 0 : 1 });
+      setListMsg(
+        `${row.registration_number} marked ${active ? "inactive" : "active"}. Inactive vehicles are hidden from site managers.`
+      );
+      await load();
+    } catch (ex) {
+      setListErr(ex.response?.data?.error || ex.message);
+    }
+  }
+
+  async function removeVehicle(row) {
+    if (
+      !window.confirm(
+        `Delete vehicle ${row.registration_number}? If it has indent history it will be deactivated instead.`
+      )
+    ) {
+      return;
+    }
+    setListErr("");
+    setListMsg("");
+    try {
+      const res = await api.delete(`/admin/vehicles/${row.id}`);
+      if (res.status === 200 && res.data?.soft_disabled) {
+        setListMsg(res.data.message || `${row.registration_number} deactivated (in use).`);
+      } else {
+        setListMsg(`${row.registration_number} deleted.`);
+      }
+      await load();
+    } catch (ex) {
+      setListErr(ex.response?.data?.error || ex.message);
+    }
   }
 
   async function saveEdit(e) {
@@ -415,14 +463,36 @@ export default function AdminVehicles() {
               onChange: setSiteFilter,
               options: siteOptions,
             },
+            {
+              key: "active",
+              label: "Active",
+              value: activeFilter,
+              onChange: setActiveFilter,
+              options: [
+                { value: "", label: "All (active + inactive)" },
+                { value: "active", label: "Active" },
+                { value: "inactive", label: "Inactive" },
+              ],
+            },
           ]}
           onExport={exportVehicles}
           exportDisabled={!filteredRows.length}
         />
         <div className="px-4 py-2 border-b bg-white text-xs text-slate-600">
           <span className="font-semibold text-amber-800">Amber</span> = pending review ·{" "}
-          <span className="font-semibold text-orange-800">Orange</span> = over SLA age
+          <span className="font-semibold text-orange-800">Orange</span> = over SLA age ·{" "}
+          Inactive vehicles are hidden from site managers
         </div>
+        {listErr && (
+          <div className="mx-4 mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800">
+            {listErr}
+          </div>
+        )}
+        {listMsg && (
+          <div className="mx-4 mt-3 p-3 rounded-lg bg-green-50 border border-green-200 text-sm text-green-800">
+            {listMsg}
+          </div>
+        )}
         <table className="w-full text-sm">
           <thead className="bg-slate-50">
             <tr>
@@ -430,11 +500,12 @@ export default function AdminVehicles() {
               <th className="text-left p-3">Serial</th>
               <th className="text-left p-3">Type / year</th>
               <th className="text-left p-3">Ownership</th>
-              <th className="text-left p-3">Status</th>
+              <th className="text-left p-3">Approval</th>
+              <th className="text-left p-3">Active</th>
               <th className="text-left p-3">Site</th>
               <th className="text-left p-3">Owner</th>
               <th className="text-left p-3">Site manager</th>
-              <th className="text-left p-3 w-28"> </th>
+              <th className="text-left p-3 w-40"> </th>
             </tr>
           </thead>
           <tbody>
@@ -442,17 +513,20 @@ export default function AdminVehicles() {
               const pending = v.approval_status === "pending_review";
               const rejected = v.approval_status === "rejected";
               const slaOver = isSlaExceeded(v);
+              const active = !(v.is_active === 0 || v.is_active === false);
               return (
                 <tr
                   key={v.id}
                   className={`border-t border-slate-100 ${
-                    slaOver
-                      ? "bg-orange-100 ring-1 ring-inset ring-orange-300"
-                      : pending
-                        ? "bg-amber-50 ring-1 ring-inset ring-amber-200"
-                        : rejected
-                          ? "bg-red-50/60"
-                          : ""
+                    !active
+                      ? "bg-slate-50 opacity-90"
+                      : slaOver
+                        ? "bg-orange-100 ring-1 ring-inset ring-orange-300"
+                        : pending
+                          ? "bg-amber-50 ring-1 ring-inset ring-amber-200"
+                          : rejected
+                            ? "bg-red-50/60"
+                            : ""
                   }`}
                 >
                   <td className="p-3 font-mono font-medium">
@@ -493,6 +567,15 @@ export default function AdminVehicles() {
                     </span>
                   </td>
                   <td className="p-3">
+                    <span
+                      className={`inline-block px-2 py-0.5 rounded text-xs font-semibold ${
+                        active ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
+                      }`}
+                    >
+                      {active ? "Active" : "Inactive"}
+                    </span>
+                  </td>
+                  <td className="p-3">
                     {v.client_name}
                     {v.site_code ? ` (${v.site_code})` : ""}
                   </td>
@@ -509,6 +592,20 @@ export default function AdminVehicles() {
                       >
                         Edit
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleVehicleActive(v)}
+                        className="text-slate-700 font-medium hover:underline"
+                      >
+                        {active ? "Deactivate" : "Activate"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeVehicle(v)}
+                        className="text-red-700 font-medium hover:underline"
+                      >
+                        Delete
+                      </button>
                       {pending ? (
                         <a
                           href="/admin/vehicle-approvals"
@@ -524,7 +621,7 @@ export default function AdminVehicles() {
             })}
             {!filteredRows.length && (
               <tr>
-                <td colSpan={9} className="p-4 text-slate-500">
+                <td colSpan={10} className="p-4 text-slate-500">
                   {rows.length
                     ? "No vehicles match your search."
                     : "No vehicles yet. Click Add vehicle to create one."}

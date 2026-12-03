@@ -209,6 +209,14 @@ admin.patch("/:id", async (req, res) => {
   if (!existing) return res.status(404).json({ error: "Not found" });
 
   const body = req.body || {};
+  const bodyKeys = Object.keys(body).filter((k) => body[k] !== undefined);
+  // Lightweight activate/deactivate — skip full SLA rewrite so over-age fleet can still be toggled.
+  if (bodyKeys.length === 1 && bodyKeys[0] === "is_active") {
+    const nextActive = body.is_active ? 1 : 0;
+    await execute("UPDATE vehicles SET is_active = ? WHERE id = ?", [nextActive, id]);
+    return res.json(await queryOne(`${VEHICLE_ADMIN_ROW} WHERE v.id = ?`, [id]));
+  }
+
   let client_id = existing.client_id;
   let registration_number = existing.registration_number;
 
@@ -344,8 +352,31 @@ admin.post("/documents/:docId/reject", async (req, res) => {
 });
 
 admin.delete("/:id", async (req, res) => {
-  await execute("DELETE FROM vehicles WHERE id = ?", [req.params.id]);
-  res.status(204).end();
+  const row = await queryOne("SELECT id, registration_number, is_active FROM vehicles WHERE id = ?", [
+    req.params.id,
+  ]);
+  if (!row) return res.status(404).json({ error: "Not found" });
+
+  const indentUse = await queryOne("SELECT COUNT(*) AS c FROM indents WHERE vehicle_id = ?", [row.id]);
+  if (Number(indentUse?.c || 0) > 0) {
+    await execute("UPDATE vehicles SET is_active = 0 WHERE id = ?", [row.id]);
+    return res.status(200).json({
+      soft_disabled: true,
+      message: `Vehicle ${row.registration_number} has indent history — deactivated instead of deleted.`,
+    });
+  }
+
+  try {
+    await execute("DELETE FROM vehicles WHERE id = ?", [row.id]);
+    return res.status(204).end();
+  } catch (e) {
+    await execute("UPDATE vehicles SET is_active = 0 WHERE id = ?", [row.id]);
+    return res.status(200).json({
+      soft_disabled: true,
+      message: `Could not hard-delete vehicle ${row.registration_number} — deactivated instead.`,
+      error: e.message,
+    });
+  }
 });
 
 const sm = Router();
@@ -374,8 +405,11 @@ sm.get("/mine", async (req, res) => {
          (SELECT COUNT(*) FROM vehicle_documents vd WHERE vd.vehicle_id = v.id) AS doc_count
        FROM vehicles v
        JOIN clients c ON c.id = v.client_id
-       WHERE v.submitted_by_site_manager_id = ?
-          OR v.id IN (SELECT vehicle_id FROM vehicle_site_managers WHERE site_manager_id = ?)
+       WHERE v.is_active = 1
+         AND (
+           v.submitted_by_site_manager_id = ?
+           OR v.id IN (SELECT vehicle_id FROM vehicle_site_managers WHERE site_manager_id = ?)
+         )
        ORDER BY v.id DESC`,
       [smRow.id, smRow.id]
     )
