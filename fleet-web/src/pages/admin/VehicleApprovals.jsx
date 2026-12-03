@@ -27,7 +27,6 @@ export default function AdminVehicleApprovals() {
   const [selectedId, setSelectedId] = useState(null);
   const [docs, setDocs] = useState([]);
   const [note, setNote] = useState("");
-  const [notifications, setNotifications] = useState([]);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [docReject, setDocReject] = useState(null); // { id, note }
@@ -36,16 +35,11 @@ export default function AdminVehicleApprovals() {
   const [approvalChart, setApprovalChart] = useState([]);
 
   async function load() {
-    const [pending, notes, dash] = await Promise.all([
+    const [pending, dash] = await Promise.all([
       api.get("/admin/vehicles/pending-review"),
-      api.get("/admin/notifications", { params: { unread: 1 } }),
       api.get("/admin/dashboard/summary").catch(() => ({ data: null })),
     ]);
     setRows(pending.data);
-    // Keep Vehicle approvals focused on submissions — expiry WhatsApp alerts live under Doc reminders
-    setNotifications(
-      (notes.data || []).filter((n) => String(n.type || "") !== "doc_expiry_reminder")
-    );
     const segs = (dash.data?.charts?.by_approval || []).map((s) => ({
       ...s,
       label: APPROVAL_LABEL[s.label] || s.label,
@@ -196,11 +190,6 @@ export default function AdminVehicleApprovals() {
     } catch (ex) {
       setErr(ex.response?.data?.error || ex.message);
     }
-  }
-
-  async function markRead(id) {
-    await api.post(`/admin/notifications/${id}/read`);
-    await load();
   }
 
   function closeReview() {
@@ -499,25 +488,6 @@ export default function AdminVehicleApprovals() {
           <DonutChart title="Fleet approval status" segments={approvalChart} />
         </div>
       ) : null}
-
-      {!!notifications.length && (
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4">
-          <div className="font-bold text-amber-950 mb-2">New submissions ({notifications.length})</div>
-          <ul className="space-y-2 text-sm">
-            {notifications.map((n) => (
-              <li key={n.id} className="flex justify-between gap-3 items-start">
-                <div>
-                  <div className="font-semibold">{n.title}</div>
-                  <div className="text-amber-900/80">{n.body}</div>
-                </div>
-                <button type="button" className="text-xs font-semibold text-btt-accent shrink-0" onClick={() => markRead(n.id)}>
-                  Mark read
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
 
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
         <ListToolbar

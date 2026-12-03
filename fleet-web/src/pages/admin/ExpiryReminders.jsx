@@ -16,31 +16,21 @@ export default function AdminExpiryReminders() {
   const [upcoming, setUpcoming] = useState([]);
   const [history, setHistory] = useState([]);
   const [runs, setRuns] = useState([]);
-  const [inbox, setInbox] = useState([]);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function load() {
-    const [s, u, h, r, notes] = await Promise.all([
+    const [s, u, h, r] = await Promise.all([
       api.get("/admin/expiry-reminders/schedule"),
       api.get("/admin/expiry-reminders/upcoming"),
       api.get("/admin/expiry-reminders/history", { params: { limit: 80 } }),
       api.get("/admin/expiry-reminders/runs"),
-      api.get("/admin/notifications", { params: { unread: 1 } }).catch(() => ({ data: [] })),
     ]);
     setSchedule(s.data);
     setUpcoming(u.data);
     setHistory(h.data);
     setRuns(r.data);
-    setInbox(
-      (notes.data || []).filter((n) => String(n.type || "") === "doc_expiry_reminder")
-    );
-  }
-
-  async function markRead(id) {
-    await api.post(`/admin/notifications/${id}/read`);
-    setInbox((prev) => prev.filter((n) => n.id !== id));
   }
 
   useEffect(() => {
@@ -101,34 +91,6 @@ export default function AdminExpiryReminders() {
 
       {err && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800">{err}</div>}
       {msg && <div className="p-3 rounded-lg bg-green-50 border border-green-200 text-sm text-green-800">{msg}</div>}
-
-      {!!inbox.length && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
-          <div className="font-bold text-amber-950 mb-2">
-            Unread expiry alerts ({inbox.length})
-          </div>
-          <p className="text-xs text-amber-900/80 mb-3">
-            These used to appear on Vehicle approvals — they belong with Doc reminders.
-          </p>
-          <ul className="space-y-2 text-sm">
-            {inbox.map((n) => (
-              <li key={n.id} className="flex justify-between gap-3 items-start">
-                <div>
-                  <div className="font-semibold">{n.title}</div>
-                  <div className="text-amber-900/80">{n.body}</div>
-                </div>
-                <button
-                  type="button"
-                  className="text-xs font-semibold text-btt-accent shrink-0"
-                  onClick={() => markRead(n.id)}
-                >
-                  Mark read
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
 
       {schedule && (
         <div className="bg-white rounded-xl border border-slate-200 p-4 text-sm space-y-2">

@@ -28,6 +28,13 @@ r.post("/:id/read", async (req, res) => {
   res.json(row);
 });
 
+r.post("/:id/unread", async (req, res) => {
+  await execute("UPDATE admin_notifications SET is_read = 0 WHERE id = ?", [req.params.id]);
+  const row = await queryOne("SELECT * FROM admin_notifications WHERE id = ?", [req.params.id]);
+  if (!row) return res.status(404).json({ error: "Not found" });
+  res.json(row);
+});
+
 r.post("/read-all", async (_req, res) => {
   await execute("UPDATE admin_notifications SET is_read = 1 WHERE is_read = 0");
   res.json({ ok: true });
