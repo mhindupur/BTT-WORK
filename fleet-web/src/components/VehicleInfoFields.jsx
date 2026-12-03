@@ -137,9 +137,20 @@ function FileWithPreview({
  */
 const bankGrid = "grid grid-cols-1 gap-3 @md:grid-cols-2";
 
-function BankDetailsSection({ value, set, onShowPreview }) {
+function bankCategoryEnabled(ownership, categoryValue) {
+  const o = String(ownership || "").toUpperCase();
+  if (o === "OWN" || o === "OWNER") return false;
+  if (o === "DCO") return categoryValue === "CONTRACT";
+  // Attached (and unset): Owner, Contract, Sub Vendor all available
+  return true;
+}
+
+function BankDetailsSection({ value, set, onShowPreview, ownership = "" }) {
   const [ifscMsg, setIfscMsg] = useState("");
   const [ifscBusy, setIfscBusy] = useState(false);
+  const ownershipCode = String(ownership || "").toUpperCase();
+  const bankLockedOwned = ownershipCode === "OWN" || ownershipCode === "OWNER";
+  const bankDco = ownershipCode === "DCO";
   const category = value.passbook_category || "";
   const ifscVerified = Boolean(value.ifsc_verified);
 
@@ -175,6 +186,9 @@ function BankDetailsSection({ value, set, onShowPreview }) {
   }
 
   function onCategoryChange(next) {
+    if (bankLockedOwned) return;
+    if (next && !bankCategoryEnabled(ownership, next)) return;
+    if (bankDco && next !== "CONTRACT" && next !== "") return;
     const patch = { passbook_category: next };
     if (next === "OWNER") {
       patch.account_holder_name = value.owner_name || "";
@@ -265,19 +279,32 @@ function BankDetailsSection({ value, set, onShowPreview }) {
   );
 
   return (
-    <div>
+    <div
+      className={
+        bankLockedOwned
+          ? "rounded-xl border border-slate-200 bg-slate-100/80 p-4 opacity-70"
+          : undefined
+      }
+      aria-disabled={bankLockedOwned || undefined}
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
         <div className="text-sm font-bold text-btt-navy">Bank Details</div>
-        <span className="text-xs font-medium text-slate-500">Optional</span>
+        <span className="text-xs font-medium text-slate-500">
+          {bankLockedOwned ? "Not applicable (Owned)" : "Optional"}
+        </span>
       </div>
       <p className="text-xs text-slate-500 mb-3">
-        Not required to save the vehicle. Select a passbook category only if you want to add bank
-        details now.
+        {bankLockedOwned
+          ? "Bank details are disabled when Ownership is Owned."
+          : bankDco
+            ? "For DCO, only Contract/Agreement Holder can be selected."
+            : "Not required to save the vehicle. Select a passbook category only if you want to add bank details now."}
       </p>
+      <fieldset disabled={bankLockedOwned} className="min-w-0 border-0 p-0 m-0">
       <div className="mb-3">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
           <div className={labelCls}>Passbook category</div>
-          {category ? (
+          {category && !bankLockedOwned && !bankDco ? (
             <button
               type="button"
               className="text-xs font-semibold text-btt-navy underline"
@@ -294,11 +321,16 @@ function BankDetailsSection({ value, set, onShowPreview }) {
         >
           {PASSBOOK_CATEGORY_OPTIONS.map((o) => {
             const selected = category === o.value;
+            const enabled = !bankLockedOwned && bankCategoryEnabled(ownership, o.value);
             return (
               <label
                 key={o.value}
-                className={`flex items-center gap-2 border rounded-lg px-3 py-2 cursor-pointer text-sm ${
-                  selected ? "border-btt-navy bg-slate-50 font-semibold" : "border-slate-200 bg-white"
+                className={`flex items-center gap-2 border rounded-lg px-3 py-2 text-sm ${
+                  enabled ? "cursor-pointer" : "cursor-not-allowed opacity-50 bg-slate-100"
+                } ${
+                  selected && enabled
+                    ? "border-btt-navy bg-slate-50 font-semibold"
+                    : "border-slate-200 bg-white"
                 }`}
               >
                 <input
@@ -306,6 +338,7 @@ function BankDetailsSection({ value, set, onShowPreview }) {
                   name="passbook-category"
                   value={o.value}
                   checked={selected}
+                  disabled={!enabled}
                   onChange={() => onCategoryChange(o.value)}
                 />
                 {o.label}
@@ -421,6 +454,7 @@ function BankDetailsSection({ value, set, onShowPreview }) {
           </Labeled>
         </div>
       ) : null}
+      </fieldset>
     </div>
   );
 }
@@ -508,24 +542,48 @@ export default function VehicleInfoFields({
 
   function applyOwnerNameSideEffects(name, patch) {
     if (sameAsOwner) patch.driver_name = name;
-    if ((value.passbook_category || "OWNER") === "OWNER") {
+    if ((value.passbook_category || "") === "OWNER") {
       patch.account_holder_name = name;
     }
   }
 
   function onOwnershipChange(next) {
     const patch = { ownership: next };
-    if (isCompanyOwnedOwnership(next)) {
+    const code = String(next || "").toUpperCase();
+    if (code === "OWN" || code === "OWNER") {
       patch.owner_name = BTT_OWNER_NAME;
       applyOwnerNameSideEffects(BTT_OWNER_NAME, patch);
-    } else if (next === "ATTACHED") {
+      // Owned: bank details not used — clear category so UI stays empty while greyed out
+      patch.passbook_category = "";
+    } else if (code === "DCO") {
+      patch.owner_name = BTT_OWNER_NAME;
+      applyOwnerNameSideEffects(BTT_OWNER_NAME, patch);
+      // DCO: only Contract/Agreement Holder — select by default
+      patch.passbook_category = "CONTRACT";
+    } else if (code === "ATTACHED") {
       const cleared =
         !value.owner_name || value.owner_name === BTT_OWNER_NAME ? "" : value.owner_name;
       patch.owner_name = cleared;
       applyOwnerNameSideEffects(cleared, patch);
+      // Attached: all categories enabled; keep current if still valid, else clear
+      const cat = value.passbook_category || "";
+      if (cat && !["OWNER", "CONTRACT", "SUB_VENDOR"].includes(cat)) {
+        patch.passbook_category = "";
+      }
     }
     set(patch);
   }
+
+  /** Keep bank passbook category aligned with ownership rules. */
+  useEffect(() => {
+    const code = String(ownership || "").toUpperCase();
+    if (code === "DCO" && value.passbook_category !== "CONTRACT") {
+      set({ passbook_category: "CONTRACT" });
+    } else if ((code === "OWN" || code === "OWNER") && value.passbook_category) {
+      set({ passbook_category: "" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownership]);
 
   function onOwnerNameChange(name) {
     if (companyOwned) return;
@@ -1103,7 +1161,12 @@ export default function VehicleInfoFields({
         </div>
       </div>
 
-      <BankDetailsSection value={value} set={set} onShowPreview={onShowPreview} />
+      <BankDetailsSection
+        value={value}
+        set={set}
+        onShowPreview={onShowPreview}
+        ownership={ownership}
+      />
 
       <Labeled label="Notes (optional)">
         <input
