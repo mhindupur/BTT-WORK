@@ -149,11 +149,14 @@ function bankCategoryEnabled(ownership, categoryValue) {
 function BankDetailsSection({ value, set, onShowPreview, ownership = "" }) {
   const [ifscMsg, setIfscMsg] = useState("");
   const [ifscBusy, setIfscBusy] = useState(false);
+  const [ifscFailed, setIfscFailed] = useState(false);
+  const [ifscManual, setIfscManual] = useState(false);
   const ownershipCode = String(ownership || "").toUpperCase();
   const bankLockedOwned = ownershipCode === "OWN" || ownershipCode === "OWNER";
   const bankDco = ownershipCode === "DCO";
   const category = value.passbook_category || "";
   const ifscVerified = Boolean(value.ifsc_verified);
+  const bankFieldsEditable = ifscManual || ifscFailed;
 
   async function verifyIfsc() {
     const code = String(value.account_ifsc || "")
@@ -165,6 +168,7 @@ function BankDetailsSection({ value, set, onShowPreview, ownership = "" }) {
     }
     setIfscBusy(true);
     setIfscMsg("");
+    setIfscFailed(false);
     try {
       const { data } = await api.get(`/ifsc/${code}`);
       const bank = data.BANK || data.bank || data.bank_name || "";
@@ -177,10 +181,18 @@ function BankDetailsSection({ value, set, onShowPreview, ownership = "" }) {
         account_city: city,
         ifsc_verified: true,
       });
+      setIfscManual(false);
+      setIfscFailed(false);
       setIfscMsg([bank, branch, city].filter(Boolean).join(" · ") || "IFSC verified");
     } catch (e) {
       set({ ifsc_verified: false });
-      setIfscMsg(e?.response?.data?.error || e.message || "IFSC verification failed");
+      setIfscFailed(true);
+      setIfscManual(true);
+      setIfscMsg(
+        e?.response?.data?.error ||
+          e.message ||
+          "IFSC verification failed — enter Bank name, Branch and City manually below."
+      );
     } finally {
       setIfscBusy(false);
     }
@@ -207,6 +219,7 @@ function BankDetailsSection({ value, set, onShowPreview, ownership = "" }) {
               value={value.account_ifsc || ""}
               onChange={(e) => {
                 setIfscMsg("");
+                setIfscFailed(false);
                 set({
                   account_ifsc: e.target.value
                     .toUpperCase()
@@ -231,22 +244,77 @@ function BankDetailsSection({ value, set, onShowPreview, ownership = "" }) {
             </button>
           </div>
         </Labeled>
-        {ifscMsg ? <p className="mt-1 text-xs text-slate-600">{ifscMsg}</p> : null}
+        {ifscMsg ? (
+          <p className={`mt-1 text-xs ${ifscFailed ? "text-red-700" : "text-slate-600"}`}>{ifscMsg}</p>
+        ) : null}
+        {!ifscVerified ? (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {!bankFieldsEditable ? (
+              <button
+                type="button"
+                className="text-xs font-semibold text-btt-navy underline"
+                onClick={() => {
+                  setIfscManual(true);
+                  setIfscMsg("Enter Bank name, Branch and City manually.");
+                }}
+              >
+                Enter bank details manually
+              </button>
+            ) : (
+              <p className="text-xs text-slate-600">
+                Manual entry enabled — fill Bank name, Branch and City below (or retry Verify IFSC).
+              </p>
+            )}
+          </div>
+        ) : null}
       </div>
-      <Labeled label="Bank name" hint={ifscVerified ? "Filled from IFSC" : "Verify IFSC to fill"}>
+      <Labeled
+        label="Bank name"
+        hint={
+          ifscVerified
+            ? "Filled from IFSC"
+            : bankFieldsEditable
+              ? "Enter manually"
+              : "Verify IFSC to fill, or enter manually"
+        }
+      >
         <input
-          className={readonlyCls}
+          className={bankFieldsEditable && !ifscVerified ? inputCls : readonlyCls}
           value={value.account_bank_name || ""}
-          readOnly
-          disabled
-          placeholder="—"
+          readOnly={!bankFieldsEditable || ifscVerified}
+          disabled={!bankFieldsEditable || ifscVerified}
+          placeholder={bankFieldsEditable ? "Bank name" : "—"}
+          onChange={(e) => {
+            if (!bankFieldsEditable || ifscVerified) return;
+            set({ account_bank_name: e.target.value, ifsc_verified: false });
+          }}
         />
       </Labeled>
-      <Labeled label="Branch">
-        <input className={readonlyCls} value={value.account_branch || ""} readOnly disabled placeholder="—" />
+      <Labeled label="Branch" hint={bankFieldsEditable && !ifscVerified ? "Enter manually" : undefined}>
+        <input
+          className={bankFieldsEditable && !ifscVerified ? inputCls : readonlyCls}
+          value={value.account_branch || ""}
+          readOnly={!bankFieldsEditable || ifscVerified}
+          disabled={!bankFieldsEditable || ifscVerified}
+          placeholder={bankFieldsEditable ? "Branch" : "—"}
+          onChange={(e) => {
+            if (!bankFieldsEditable || ifscVerified) return;
+            set({ account_branch: e.target.value, ifsc_verified: false });
+          }}
+        />
       </Labeled>
-      <Labeled label="City">
-        <input className={readonlyCls} value={value.account_city || ""} readOnly disabled placeholder="—" />
+      <Labeled label="City" hint={bankFieldsEditable && !ifscVerified ? "Enter manually" : undefined}>
+        <input
+          className={bankFieldsEditable && !ifscVerified ? inputCls : readonlyCls}
+          value={value.account_city || ""}
+          readOnly={!bankFieldsEditable || ifscVerified}
+          disabled={!bankFieldsEditable || ifscVerified}
+          placeholder={bankFieldsEditable ? "City" : "—"}
+          onChange={(e) => {
+            if (!bankFieldsEditable || ifscVerified) return;
+            set({ account_city: e.target.value, ifsc_verified: false });
+          }}
+        />
       </Labeled>
       <Labeled label="Account number">
         <input
