@@ -21,7 +21,7 @@ import smDashboard from "./routes/smDashboard.js";
 import amSites from "./routes/amSites.js";
 import { driversAdmin, driversSm } from "./routes/drivers.js";
 import expiryReminders from "./routes/expiryReminders.js";
-import ifsc from "./routes/ifsc.js";
+import ifsc, { ifscProviderStatus } from "./routes/ifsc.js";
 import { startExpiryReminderScheduler } from "./services/expiryReminders.js";
 
 const app = express();
@@ -84,6 +84,10 @@ app.listen(PORT, () => {
   console.log(`BTT Fleet API http://127.0.0.1:${PORT}`);
   console.log(
     `[cors] PUBLIC_WEB_ORIGIN=${process.env.PUBLIC_WEB_ORIGIN || "(unset → reflect any)"}`
+  );
+  const ifscStatus = ifscProviderStatus();
+  console.log(
+    `[ifsc] configured=${ifscStatus.configured} key_len=${ifscStatus.key_length} url=${ifscStatus.url}`
   );
   startExpiryReminderScheduler();
 });
