@@ -179,7 +179,7 @@ export async function persistDriverExtraFields(execute, vehicleId, f) {
       f.driver_aadhaar_number ?? null,
       f.driver_police_verification_expiry ?? null,
       f.driver_badge_expiry ?? null,
-      f.passbook_category ?? "OWNER",
+      f.passbook_category || null,
       f.pan_number ?? null,
       f.party_aadhaar_number ?? null,
       f.sub_vendor_code ?? null,
@@ -211,10 +211,11 @@ function normalizeOwnershipMode(raw) {
 
 function normalizePassbookCategory(raw) {
   const v = String(raw || "").trim().toUpperCase();
+  if (!v) return null;
   if (v === "CONTRACT" || v === "CONTRACT_AGREEMENT" || v === "CONTRACTUAL") return "CONTRACT";
   if (v === "SUB_VENDOR") return "SUB_VENDOR";
   if (v === "OWNER") return "OWNER";
-  return v || "OWNER";
+  return null;
 }
 
 export function pickVehicleFields(body, existing = {}) {
@@ -232,7 +233,7 @@ export function pickVehicleFields(body, existing = {}) {
     driver_police_verification_expiry: existing.driver_police_verification_expiry ?? null,
     driver_badge_expiry: existing.driver_badge_expiry ?? null,
     ownership: existing.ownership ?? null,
-    passbook_category: existing.passbook_category ?? "OWNER",
+    passbook_category: existing.passbook_category ?? null,
     pan_number: existing.pan_number ?? null,
     party_aadhaar_number: existing.party_aadhaar_number ?? null,
     sub_vendor_code: existing.sub_vendor_code ?? null,

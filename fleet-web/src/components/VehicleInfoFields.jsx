@@ -140,7 +140,7 @@ const bankGrid = "grid grid-cols-1 gap-3 @md:grid-cols-2";
 function BankDetailsSection({ value, set, onShowPreview }) {
   const [ifscMsg, setIfscMsg] = useState("");
   const [ifscBusy, setIfscBusy] = useState(false);
-  const category = value.passbook_category || "OWNER";
+  const category = value.passbook_category || "";
   const ifscVerified = Boolean(value.ifsc_verified);
 
   async function verifyIfsc() {
@@ -266,9 +266,27 @@ function BankDetailsSection({ value, set, onShowPreview }) {
 
   return (
     <div>
-      <div className="text-sm font-bold text-btt-navy mb-2">Bank Details</div>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
+        <div className="text-sm font-bold text-btt-navy">Bank Details</div>
+        <span className="text-xs font-medium text-slate-500">Optional</span>
+      </div>
+      <p className="text-xs text-slate-500 mb-3">
+        Not required to save the vehicle. Select a passbook category only if you want to add bank
+        details now.
+      </p>
       <div className="mb-3">
-        <div className={labelCls}>Passbook category</div>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+          <div className={labelCls}>Passbook category</div>
+          {category ? (
+            <button
+              type="button"
+              className="text-xs font-semibold text-btt-navy underline"
+              onClick={() => onCategoryChange("")}
+            >
+              Clear / skip
+            </button>
+          ) : null}
+        </div>
         <div
           className="grid grid-cols-1 @md:grid-cols-3 gap-2"
           role="radiogroup"
@@ -409,8 +427,8 @@ function BankDetailsSection({ value, set, onShowPreview }) {
 
 /**
  * Fleet vehicle information fields.
- * Order: vehicle-related sections first (ownership → vehicle → additional → bank →
- * compliance), then driver details. Ownership is a simple dropdown.
+ * Order: vehicle sections (ownership → vehicle → additional → compliance), then
+ * driver details, then optional bank details. Ownership is a simple dropdown.
  * Driver uses “Same as Owner?”. Bank Details uses passbook category radios.
  */
 export default function VehicleInfoFields({
@@ -452,9 +470,7 @@ export default function VehicleInfoFields({
     if (!value.ac_type) {
       set({ ac_type: "AC" });
     }
-    if (!value.passbook_category) {
-      set({ passbook_category: "OWNER" });
-    }
+    // Bank details are optional — do not force a passbook category.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -800,8 +816,6 @@ export default function VehicleInfoFields({
         </div>
       </div>
 
-      <BankDetailsSection value={value} set={set} onShowPreview={onShowPreview} />
-
       {showComplianceDocs || showExpirySection ? (
         <div>
           <div className="text-sm font-bold text-btt-navy mb-2">Vehicle compliance documents</div>
@@ -1088,6 +1102,8 @@ export default function VehicleInfoFields({
           ) : null}
         </div>
       </div>
+
+      <BankDetailsSection value={value} set={set} onShowPreview={onShowPreview} />
 
       <Labeled label="Notes (optional)">
         <input

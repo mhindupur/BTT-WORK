@@ -135,7 +135,7 @@ export const emptyVehicleDetails = () => ({
   driver_photo_preview_url: "",
   driver_aadhaar_file: null,
   driver_aadhaar_preview_url: "",
-  passbook_category: "OWNER",
+  passbook_category: "",
   pan_number: "",
   party_aadhaar_number: "",
   sub_vendor_code: "",
