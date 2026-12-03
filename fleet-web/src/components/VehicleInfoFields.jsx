@@ -409,7 +409,8 @@ function BankDetailsSection({ value, set, onShowPreview }) {
 
 /**
  * Fleet vehicle information fields.
- * Ownership is a simple dropdown (does not swap sections).
+ * Order: vehicle-related sections first (ownership → vehicle → additional → bank →
+ * compliance), then driver details. Ownership is a simple dropdown.
  * Driver uses “Same as Owner?”. Bank Details uses passbook category radios.
  */
 export default function VehicleInfoFields({
@@ -705,139 +706,6 @@ export default function VehicleInfoFields({
         </div>
       </div>
 
-      {/* Driver information */}
-      <div>
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div className="text-sm font-bold text-btt-navy">Driver information</div>
-          <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 cursor-pointer">
-            <input
-              type="checkbox"
-              className="rounded border-slate-300"
-              checked={sameAsOwner}
-              onChange={(e) => onSameAsOwnerChange(e.target.checked)}
-            />
-            Same as Owner?
-          </label>
-        </div>
-        <div className={grid}>
-          <Labeled label="Driver name *">
-            <input
-              className={inputCls}
-              value={value.driver_name || ""}
-              onChange={(e) => set({ driver_name: e.target.value })}
-              placeholder="Driver full name"
-              readOnly={sameAsOwner}
-              required
-            />
-          </Labeled>
-          <Labeled label="Driver contact number *">
-            <PhoneInput
-              value={value.driver_phone || ""}
-              onChange={(v) => set({ driver_phone: v })}
-              className={inputCls}
-              disabled={sameAsOwner}
-              required
-            />
-          </Labeled>
-          <FileWithPreview
-            label="Driving licence (DL) document"
-            fileKey="driver_license_file"
-            previewKey="driver_license_preview_url"
-            value={value}
-            set={set}
-            onShowPreview={onShowPreview}
-          />
-          <Labeled label="DL expiry date">
-            <input
-              className={inputCls}
-              type="date"
-              min={minExpiry}
-              value={value.driver_license_expiry || ""}
-              onChange={(e) => set({ driver_license_expiry: e.target.value })}
-            />
-          </Labeled>
-          <Labeled label="DL number">
-            <input
-              className={`${inputCls} font-mono uppercase`}
-              value={value.driver_license_number || ""}
-              onChange={(e) => set({ driver_license_number: dlNumberOnly(e.target.value) })}
-              placeholder="Letters and numbers only"
-            />
-          </Labeled>
-          <Labeled label="Emergency contact">
-            <PhoneInput
-              value={value.driver_emergency_phone || ""}
-              onChange={(v) => set({ driver_emergency_phone: v })}
-              className={inputCls}
-            />
-          </Labeled>
-          <Labeled label="Blood group">
-            <select
-              className={inputCls}
-              value={value.driver_blood_group || ""}
-              onChange={(e) => set({ driver_blood_group: e.target.value })}
-            >
-              <option value="">Select</option>
-              {BLOOD_GROUP_OPTIONS.map((bg) => (
-                <option key={bg} value={bg}>
-                  {bg}
-                </option>
-              ))}
-            </select>
-          </Labeled>
-          <FileWithPreview
-            label="Police verification certificate"
-            fileKey="driver_police_file"
-            previewKey="driver_police_preview_url"
-            value={value}
-            set={set}
-            onShowPreview={onShowPreview}
-          />
-          <Labeled label="Police verification expiry date">
-            <input
-              className={inputCls}
-              type="date"
-              min={minExpiry}
-              value={value.driver_police_verification_expiry || ""}
-              onChange={(e) => set({ driver_police_verification_expiry: e.target.value })}
-            />
-          </Labeled>
-          <FileWithPreview
-            label="Driver display picture"
-            fileKey="driver_photo_file"
-            previewKey="driver_photo_preview_url"
-            value={value}
-            set={set}
-            imageOnly
-            onShowPreview={onShowPreview}
-          />
-          {!sameAsOwner ? (
-            <>
-              <FileWithPreview
-                label="Driver Aadhaar document"
-                fileKey="driver_aadhaar_file"
-                previewKey="driver_aadhaar_preview_url"
-                value={value}
-                set={set}
-                onShowPreview={onShowPreview}
-              />
-              <Labeled label="Driver Aadhaar number">
-                <input
-                  className={`${inputCls} font-mono`}
-                  value={value.driver_aadhaar_number || ""}
-                  onChange={(e) => set({ driver_aadhaar_number: digitsOnly(e.target.value, 12) })}
-                  inputMode="numeric"
-                  maxLength={12}
-                  placeholder="12 digits"
-                />
-              </Labeled>
-            </>
-          ) : null}
-        </div>
-      </div>
-
-      <BankDetailsSection value={value} set={set} onShowPreview={onShowPreview} />
-
       <div>
         <div className="text-sm font-bold text-btt-navy mb-2">Additional vehicle details</div>
         <div className={grid}>
@@ -931,6 +799,8 @@ export default function VehicleInfoFields({
           ) : null}
         </div>
       </div>
+
+      <BankDetailsSection value={value} set={set} onShowPreview={onShowPreview} />
 
       {showComplianceDocs || showExpirySection ? (
         <div>
@@ -1087,6 +957,137 @@ export default function VehicleInfoFields({
           </div>
         </div>
       ) : null}
+
+      {/* Driver details after all vehicle-related sections */}
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div className="text-sm font-bold text-btt-navy">Driver information</div>
+          <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              className="rounded border-slate-300"
+              checked={sameAsOwner}
+              onChange={(e) => onSameAsOwnerChange(e.target.checked)}
+            />
+            Same as Owner?
+          </label>
+        </div>
+        <div className={grid}>
+          <Labeled label="Driver name *">
+            <input
+              className={inputCls}
+              value={value.driver_name || ""}
+              onChange={(e) => set({ driver_name: e.target.value })}
+              placeholder="Driver full name"
+              readOnly={sameAsOwner}
+              required
+            />
+          </Labeled>
+          <Labeled label="Driver contact number *">
+            <PhoneInput
+              value={value.driver_phone || ""}
+              onChange={(v) => set({ driver_phone: v })}
+              className={inputCls}
+              disabled={sameAsOwner}
+              required
+            />
+          </Labeled>
+          <FileWithPreview
+            label="Driving licence (DL) document"
+            fileKey="driver_license_file"
+            previewKey="driver_license_preview_url"
+            value={value}
+            set={set}
+            onShowPreview={onShowPreview}
+          />
+          <Labeled label="DL expiry date">
+            <input
+              className={inputCls}
+              type="date"
+              min={minExpiry}
+              value={value.driver_license_expiry || ""}
+              onChange={(e) => set({ driver_license_expiry: e.target.value })}
+            />
+          </Labeled>
+          <Labeled label="DL number">
+            <input
+              className={`${inputCls} font-mono uppercase`}
+              value={value.driver_license_number || ""}
+              onChange={(e) => set({ driver_license_number: dlNumberOnly(e.target.value) })}
+              placeholder="Letters and numbers only"
+            />
+          </Labeled>
+          <Labeled label="Emergency contact">
+            <PhoneInput
+              value={value.driver_emergency_phone || ""}
+              onChange={(v) => set({ driver_emergency_phone: v })}
+              className={inputCls}
+            />
+          </Labeled>
+          <Labeled label="Blood group">
+            <select
+              className={inputCls}
+              value={value.driver_blood_group || ""}
+              onChange={(e) => set({ driver_blood_group: e.target.value })}
+            >
+              <option value="">Select</option>
+              {BLOOD_GROUP_OPTIONS.map((bg) => (
+                <option key={bg} value={bg}>
+                  {bg}
+                </option>
+              ))}
+            </select>
+          </Labeled>
+          <FileWithPreview
+            label="Police verification certificate"
+            fileKey="driver_police_file"
+            previewKey="driver_police_preview_url"
+            value={value}
+            set={set}
+            onShowPreview={onShowPreview}
+          />
+          <Labeled label="Police verification expiry date">
+            <input
+              className={inputCls}
+              type="date"
+              min={minExpiry}
+              value={value.driver_police_verification_expiry || ""}
+              onChange={(e) => set({ driver_police_verification_expiry: e.target.value })}
+            />
+          </Labeled>
+          <FileWithPreview
+            label="Driver display picture"
+            fileKey="driver_photo_file"
+            previewKey="driver_photo_preview_url"
+            value={value}
+            set={set}
+            imageOnly
+            onShowPreview={onShowPreview}
+          />
+          {!sameAsOwner ? (
+            <>
+              <FileWithPreview
+                label="Driver Aadhaar document"
+                fileKey="driver_aadhaar_file"
+                previewKey="driver_aadhaar_preview_url"
+                value={value}
+                set={set}
+                onShowPreview={onShowPreview}
+              />
+              <Labeled label="Driver Aadhaar number">
+                <input
+                  className={`${inputCls} font-mono`}
+                  value={value.driver_aadhaar_number || ""}
+                  onChange={(e) => set({ driver_aadhaar_number: digitsOnly(e.target.value, 12) })}
+                  inputMode="numeric"
+                  maxLength={12}
+                  placeholder="12 digits"
+                />
+              </Labeled>
+            </>
+          ) : null}
+        </div>
+      </div>
 
       <Labeled label="Notes (optional)">
         <input
