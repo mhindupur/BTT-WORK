@@ -93,10 +93,10 @@ function SmShell() {
           sidebarCollapsed ? "md:w-14" : "md:w-60"
         }`}
       >
-        <div className="px-3 py-2 md:p-3 border-b border-white/10 flex items-center justify-between gap-2 min-h-[52px] shrink-0 bg-white">
-          <div className={`min-w-0 ${sidebarCollapsed ? "md:hidden" : ""}`}>
-            <BrandMark variant="compact" />
-            <div className="text-[11px] font-semibold text-btt-greenDark">Site Manager</div>
+        <div className="px-3 py-3 border-b border-white/10 flex items-center justify-between gap-2 min-h-[72px] shrink-0 bg-white">
+          <div className={`min-w-0 flex-1 ${sidebarCollapsed ? "md:hidden" : ""}`}>
+            <BrandMark variant="compact" className="w-full" />
+            <div className="mt-1 text-[11px] font-semibold text-btt-greenDark">Site Manager</div>
           </div>
           <button
             type="button"

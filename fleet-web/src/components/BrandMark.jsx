@@ -12,10 +12,11 @@ export default function BrandMark({
   className = "",
   title = BRAND.name,
 }) {
-  const heights = {
-    full: "h-24",
-    compact: "h-14",
-    stack: "h-28",
+  // Trimmed landscape logo — size by width so it fills login card / sidebar header.
+  const sizes = {
+    full: "h-20 sm:h-24 w-auto max-w-[min(100%,22rem)]",
+    compact: "h-12 w-auto max-w-[13rem]",
+    stack: "h-24 w-auto max-w-[22rem]",
   };
 
   const blockMenu = useCallback((e) => {
@@ -42,7 +43,7 @@ export default function BrandMark({
         src={logoSrc}
         alt=""
         draggable={false}
-        className={`brand-logo-img ${heights[variant] || heights.full} w-auto max-w-full object-contain rounded-md`}
+        className={`brand-logo-img ${sizes[variant] || sizes.full} object-contain rounded-md`}
       />
       <span className="sr-only">{BRAND.name}</span>
     </div>

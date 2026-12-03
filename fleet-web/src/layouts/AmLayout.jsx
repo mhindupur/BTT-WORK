@@ -73,9 +73,9 @@ export default function AmLayout() {
   return (
     <div className="h-[100dvh] min-h-0 flex flex-col md:flex-row overflow-hidden">
       <aside className="w-full md:w-60 bg-btt-navy text-slate-100 flex flex-col md:shrink-0 md:h-full border-b md:border-b-0">
-        <div className="p-3 border-b border-white/10 shrink-0 bg-white flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <BrandMark variant="compact" />
+        <div className="px-3 py-3 border-b border-white/10 shrink-0 bg-white flex items-center justify-between gap-2 min-h-[72px]">
+          <div className="min-w-0 flex-1">
+            <BrandMark variant="compact" className="w-full" />
             <div className="mt-1 text-[11px] font-semibold text-btt-navy/80">Account Manager</div>
           </div>
           <button
