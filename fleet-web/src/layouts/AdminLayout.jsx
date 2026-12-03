@@ -95,7 +95,7 @@ const NAV = [
   },
   {
     to: "/admin/gps-vendors",
-    label: "GPS vendors",
+    label: "GPS systems",
     icon: (
       <Icon>
         <circle cx="12" cy="12" r="3" />

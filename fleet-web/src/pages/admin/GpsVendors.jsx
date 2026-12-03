@@ -8,6 +8,7 @@ export default function AdminGpsVendors() {
   const [rows, setRows] = useState([]);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
+  const [editing, setEditing] = useState(null); // { id, name, code }
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [search, setSearch] = useState("");
@@ -25,7 +26,7 @@ export default function AdminGpsVendors() {
   const filteredRows = useMemo(() => {
     return rows.filter((r) => {
       if (activeFilter === "active" && !r.is_active) return false;
-      if (activeFilter === "disabled" && r.is_active) return false;
+      if (activeFilter === "inactive" && r.is_active) return false;
       return matchSearch(r, search, ["name", "code"]);
     });
   }, [rows, search, activeFilter]);
@@ -38,7 +39,7 @@ export default function AdminGpsVendors() {
       columns: [
         { header: "Name", value: (r) => r.name || "" },
         { header: "Code", value: (r) => r.code || "" },
-        { header: "Status", value: (r) => (r.is_active ? "Active" : "Disabled") },
+        { header: "Status", value: (r) => (r.is_active ? "Active" : "Inactive") },
       ],
     });
   }
@@ -51,7 +52,7 @@ export default function AdminGpsVendors() {
       await api.post("/gps-vendors", { name, code: code || null });
       setName("");
       setCode("");
-      setMsg("GPS vendor added.");
+      setMsg("GPS system added.");
       await load();
     } catch (ex) {
       setErr(ex.response?.data?.error || ex.message);
@@ -68,12 +69,28 @@ export default function AdminGpsVendors() {
     }
   }
 
-  async function rename(row) {
-    const next = window.prompt("GPS vendor name", row.name);
-    if (!next || !next.trim() || next.trim() === row.name) return;
+  function openEdit(row) {
     setErr("");
+    setMsg("");
+    setEditing({
+      id: row.id,
+      name: row.name || "",
+      code: row.code || "",
+    });
+  }
+
+  async function saveEdit(e) {
+    e.preventDefault();
+    if (!editing) return;
+    setErr("");
+    setMsg("");
     try {
-      await api.patch(`/gps-vendors/${row.id}`, { name: next.trim() });
+      await api.patch(`/gps-vendors/${editing.id}`, {
+        name: editing.name.trim(),
+        code: editing.code.trim() ? editing.code.trim().toUpperCase() : null,
+      });
+      setMsg("GPS system updated.");
+      setEditing(null);
       await load();
     } catch (ex) {
       setErr(ex.response?.data?.error || ex.message);
@@ -87,7 +104,7 @@ export default function AdminGpsVendors() {
     try {
       const { data, status } = await api.delete(`/gps-vendors/${row.id}`);
       if (status === 200 && data?.soft_disabled) {
-        setMsg(`"${row.name}" is used by vehicles — disabled instead of deleted.`);
+        setMsg(`"${row.name}" is used by vehicles — set inactive instead of deleted.`);
       }
       await load();
     } catch (ex) {
@@ -98,9 +115,10 @@ export default function AdminGpsVendors() {
   return (
     <div className="space-y-6 max-w-3xl">
       <div>
-        <h1 className="text-2xl font-bold text-btt-navy">GPS vendors</h1>
+        <h1 className="text-2xl font-bold text-btt-navy">GPS systems</h1>
         <p className="text-sm text-slate-600 mt-1">
-          Master list of GPS types. When GPS is Yes on a vehicle form, these appear in the GPS type dropdown.
+          Master list of GPS types. When GPS is Yes on a vehicle form, these appear in the GPS type
+          dropdown. You can edit name and GPS code anytime.
         </p>
       </div>
       {err && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800">{err}</div>}
@@ -109,25 +127,25 @@ export default function AdminGpsVendors() {
       <form onSubmit={create} className="bg-white rounded-xl border border-slate-200 p-4 grid sm:grid-cols-3 gap-3">
         <input
           className="border rounded-lg px-3 py-2 sm:col-span-2"
-          placeholder="New GPS vendor * (e.g. MapMyIndia)"
+          placeholder="New GPS system * (e.g. MapMyIndia)"
           value={name}
           onChange={(e) => setName(e.target.value)}
           required
         />
         <input
-          className="border rounded-lg px-3 py-2"
-          placeholder="Code (optional)"
+          className="border rounded-lg px-3 py-2 font-mono uppercase"
+          placeholder="GPS code (optional)"
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
         />
         <button type="submit" className="sm:col-span-3 bg-btt-navy text-white rounded-lg py-2.5 font-medium">
-          Add GPS vendor
+          Add GPS system
         </button>
       </form>
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <ListToolbar
-          title="GPS vendors"
+          title="GPS systems"
           count={filteredRows.length}
           totalCount={rows.length}
           search={search}
@@ -142,7 +160,7 @@ export default function AdminGpsVendors() {
               options: [
                 { value: "", label: "All statuses" },
                 { value: "active", label: "Active" },
-                { value: "disabled", label: "Disabled" },
+                { value: "inactive", label: "Inactive" },
               ],
             },
           ]}
@@ -155,48 +173,111 @@ export default function AdminGpsVendors() {
               <th className="p-3">Name</th>
               <th className="p-3">Code</th>
               <th className="p-3">Status</th>
-              <th className="p-3 w-48">Actions</th>
+              <th className="p-3 w-52">Actions</th>
             </tr>
           </thead>
           <tbody>
-            {filteredRows.map((r) => (
-              <tr key={r.id} className={`border-t ${r.is_active ? "" : "bg-slate-50 text-slate-500"}`}>
-                <td className="p-3 font-medium">{r.name}</td>
-                <td className="p-3 font-mono text-xs">{r.code || "—"}</td>
-                <td className="p-3">
-                  <span
-                    className={`px-2 py-0.5 rounded text-xs font-semibold ${
-                      r.is_active ? "bg-green-100 text-green-800" : "bg-slate-200 text-slate-700"
-                    }`}
-                  >
-                    {r.is_active ? "Active" : "Disabled"}
-                  </span>
-                </td>
-                <td className="p-3">
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" className="text-btt-navy font-medium hover:underline" onClick={() => rename(r)}>
-                      Rename
-                    </button>
-                    <button type="button" className="text-slate-700 font-medium hover:underline" onClick={() => toggleActive(r)}>
-                      {r.is_active ? "Disable" : "Enable"}
-                    </button>
-                    <button type="button" className="text-red-700 font-medium hover:underline" onClick={() => remove(r)}>
-                      Delete
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
+            {filteredRows.map((r) => {
+              const active = Boolean(r.is_active);
+              return (
+                <tr key={r.id} className={`border-t ${active ? "" : "bg-slate-50"}`}>
+                  <td className="p-3 font-medium">{r.name}</td>
+                  <td className="p-3 font-mono text-xs">{r.code || "—"}</td>
+                  <td className="p-3">
+                    <span
+                      className={`px-2 py-0.5 rounded text-xs font-semibold ${
+                        active ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
+                      }`}
+                    >
+                      {active ? "Active" : "Inactive"}
+                    </span>
+                  </td>
+                  <td className="p-3">
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className="text-btt-navy font-medium hover:underline"
+                        onClick={() => openEdit(r)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="text-slate-700 font-medium hover:underline"
+                        onClick={() => toggleActive(r)}
+                      >
+                        {active ? "Set inactive" : "Set active"}
+                      </button>
+                      <button
+                        type="button"
+                        className="text-red-700 font-medium hover:underline"
+                        onClick={() => remove(r)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
             {!filteredRows.length && (
               <tr>
                 <td colSpan={4} className="p-4 text-slate-500">
-                  {rows.length ? "No vendors match your filter." : "No vendors yet — defaults will appear after first load."}
+                  {rows.length
+                    ? "No systems match your filter."
+                    : "No GPS systems yet — defaults will appear after first load."}
                 </td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
+
+      {editing && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
+          <form
+            onSubmit={saveEdit}
+            className="bg-white rounded-xl border shadow-xl max-w-md w-full p-6 space-y-3"
+          >
+            <h2 className="text-lg font-bold text-btt-navy">Edit GPS system</h2>
+            <label className="block text-sm font-medium text-slate-700">
+              Name *
+              <input
+                className="mt-1 w-full border rounded-lg px-3 py-2"
+                value={editing.name}
+                onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                required
+              />
+            </label>
+            <label className="block text-sm font-medium text-slate-700">
+              GPS code
+              <input
+                className="mt-1 w-full border rounded-lg px-3 py-2 font-mono uppercase"
+                value={editing.code}
+                onChange={(e) =>
+                  setEditing({
+                    ...editing,
+                    code: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""),
+                  })
+                }
+                placeholder="e.g. MMI"
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                className="px-4 py-2 rounded-lg border"
+                onClick={() => setEditing(null)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-lg bg-btt-navy text-white">
+                Save
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
