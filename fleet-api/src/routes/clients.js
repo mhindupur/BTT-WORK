@@ -3,12 +3,14 @@ import bcrypt from "bcryptjs";
 import { query, queryOne, execute } from "../db.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
 import { normalizeSiteCode } from "../utils/vehicleReg.js";
+import { GLOBAL_MAX_VEHICLE_AGE_YEARS } from "../utils/vehicleSla.js";
+import { sendSiteManagerCredentialsEmail } from "../services/mail.js";
 
 const r = Router();
 r.use(requireAuth, requireAdmin);
 
 const CLIENT_COLS = `c.id, c.name, c.site_code, c.email, c.phone, c.address, c.latitude, c.longitude,
-  c.start_date, c.vendor_type, c.sla_max_age_years, c.created_at,
+  c.start_date, c.vendor_type, c.sla_max_age_years, c.is_active, c.created_at,
   TIMESTAMPDIFF(YEAR, c.start_date, CURDATE()) AS site_age_years,
   (SELECT GROUP_CONCAT(u.full_name ORDER BY u.full_name SEPARATOR ', ')
      FROM client_account_managers cam
@@ -39,6 +41,7 @@ function pickClientFields(body, existing = {}) {
     start_date: existing.start_date ?? null,
     vendor_type: existing.vendor_type ?? null,
     sla_max_age_years: existing.sla_max_age_years ?? null,
+    is_active: existing.is_active == null ? 1 : existing.is_active ? 1 : 0,
   };
   if (Object.prototype.hasOwnProperty.call(body, "name")) {
     out.name = body.name ? String(body.name).trim() : null;
@@ -66,11 +69,19 @@ function pickClientFields(body, existing = {}) {
     out.longitude = Number.isFinite(n) ? n : null;
   }
   if (Object.prototype.hasOwnProperty.call(body, "sla_max_age_years")) {
-    if (body.sla_max_age_years === "" || body.sla_max_age_years == null) out.sla_max_age_years = null;
-    else {
+    if (body.sla_max_age_years === "" || body.sla_max_age_years == null) {
+      out.sla_max_age_years = GLOBAL_MAX_VEHICLE_AGE_YEARS;
+    } else {
       const n = Number(body.sla_max_age_years);
-      out.sla_max_age_years = Number.isFinite(n) && n > 0 ? n : null;
+      if (Number.isFinite(n) && n > 0) {
+        out.sla_max_age_years = Math.min(n, GLOBAL_MAX_VEHICLE_AGE_YEARS);
+      } else {
+        out.sla_max_age_years = GLOBAL_MAX_VEHICLE_AGE_YEARS;
+      }
     }
+  }
+  if (Object.prototype.hasOwnProperty.call(body, "is_active")) {
+    out.is_active = body.is_active === false || body.is_active === 0 || body.is_active === "0" ? 0 : 1;
   }
   return out;
 }
@@ -219,19 +230,29 @@ r.post("/", async (req, res) => {
   if (clash) return res.status(409).json({ error: "Site code already in use" });
 
   const amIds = parseAmUserIds(body) || [];
+  if (!amIds.length) {
+    return res.status(400).json({ error: "Account manager is required when creating a site" });
+  }
   const amErr = await assertAccountManagers(amIds);
   if (amErr) return res.status(amErr.status).json({ error: amErr.error });
 
   const sm = pickSiteManager(body);
   if (!sm) {
     return res.status(400).json({
-      error: "site_manager required — full_name, password (min 6); email optional",
+      error: "site_manager required — full_name, email, password (min 6)",
+    });
+  }
+  if (!sm.email) {
+    return res.status(400).json({
+      error: "site_manager.email required — login credentials are emailed to the site manager",
     });
   }
 
+  if (f.sla_max_age_years == null) f.sla_max_age_years = GLOBAL_MAX_VEHICLE_AGE_YEARS;
+
   const result = await execute(
-    `INSERT INTO clients (name, site_code, email, phone, address, latitude, longitude, start_date, vendor_type, sla_max_age_years)
-     VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO clients (name, site_code, email, phone, address, latitude, longitude, start_date, vendor_type, sla_max_age_years, is_active)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
     [
       f.name,
       f.site_code,
@@ -243,10 +264,11 @@ r.post("/", async (req, res) => {
       f.start_date,
       f.vendor_type,
       f.sla_max_age_years,
+      1,
     ]
   );
   const clientId = result.insertId;
-  if (amIds.length) await syncAccountManagers(clientId, amIds);
+  await syncAccountManagers(clientId, amIds);
 
   const smRes = await createSiteManagerForClient(clientId, sm, f.site_code);
   if (smRes.error) {
@@ -254,9 +276,25 @@ r.post("/", async (req, res) => {
     return res.status(smRes.status).json({ error: smRes.error });
   }
 
-  res.status(201).json(
-    enrichClientRow(await queryOne(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = ?`, [clientId]))
-  );
+  const loginUrl = (process.env.PUBLIC_WEB_ORIGIN || "").split(",")[0]?.trim() || null;
+  const mailRes = await sendSiteManagerCredentialsEmail({
+    to: sm.email,
+    fullName: sm.full_name,
+    siteName: f.name,
+    siteCode: f.site_code,
+    password: sm.password,
+    loginUrl,
+  });
+
+  res.status(201).json({
+    ...enrichClientRow(await queryOne(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = ?`, [clientId])),
+    credentials_email: {
+      ok: Boolean(mailRes.ok),
+      channel: mailRes.channel || null,
+      error: mailRes.error || null,
+      to: sm.email,
+    },
+  });
 });
 
 r.patch("/:id", async (req, res) => {
@@ -278,13 +316,16 @@ r.patch("/:id", async (req, res) => {
 
   const amIds = parseAmUserIds(body);
   if (amIds) {
+    if (!amIds.length) {
+      return res.status(400).json({ error: "Account manager is required" });
+    }
     const amErr = await assertAccountManagers(amIds);
     if (amErr) return res.status(amErr.status).json({ error: amErr.error });
   }
 
   await execute(
     `UPDATE clients SET name=?, site_code=?, email=?, phone=?, address=?, latitude=?, longitude=?,
-      start_date=?, vendor_type=?, sla_max_age_years=? WHERE id=?`,
+      start_date=?, vendor_type=?, sla_max_age_years=?, is_active=? WHERE id=?`,
     [
       f.name,
       f.site_code,
@@ -295,7 +336,14 @@ r.patch("/:id", async (req, res) => {
       f.longitude,
       f.start_date,
       f.vendor_type,
-      f.sla_max_age_years,
+      f.sla_max_age_years ?? existing.sla_max_age_years ?? GLOBAL_MAX_VEHICLE_AGE_YEARS,
+      Object.prototype.hasOwnProperty.call(body, "is_active")
+        ? f.is_active
+        : existing.is_active == null
+          ? 1
+          : existing.is_active
+            ? 1
+            : 0,
       existing.id,
     ]
   );

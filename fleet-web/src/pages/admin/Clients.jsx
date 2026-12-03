@@ -17,7 +17,8 @@ const emptyForm = () => ({
   longitude: "",
   start_date: "",
   vendor_type: "",
-  sla_max_age_years: "",
+  sla_max_age_years: "15",
+  is_active: true,
   account_manager_user_id: "",
   sm_full_name: "",
   sm_email: "",
@@ -39,7 +40,8 @@ function fromRow(c) {
     longitude: c.longitude != null ? String(c.longitude) : "",
     start_date: c.start_date ? String(c.start_date).slice(0, 10) : "",
     vendor_type: c.vendor_type || "",
-    sla_max_age_years: c.sla_max_age_years != null ? String(c.sla_max_age_years) : "",
+    sla_max_age_years: c.sla_max_age_years != null ? String(c.sla_max_age_years) : "15",
+    is_active: !(c.is_active === 0 || c.is_active === false),
     account_manager_user_id:
       Array.isArray(c.account_manager_user_ids) && c.account_manager_user_ids[0]
         ? String(c.account_manager_user_ids[0])
@@ -65,7 +67,8 @@ function sitePayload(form, { includeSmPassword = true } = {}) {
     longitude: form.longitude === "" ? null : Number(form.longitude),
     start_date: form.start_date || null,
     vendor_type: form.vendor_type || null,
-    sla_max_age_years: form.sla_max_age_years === "" ? null : Number(form.sla_max_age_years),
+    sla_max_age_years: form.sla_max_age_years === "" ? 15 : Number(form.sla_max_age_years),
+    is_active: form.is_active !== false,
     account_manager_user_id:
       form.account_manager_user_id === "" ? null : Number(form.account_manager_user_id),
     site_manager: {
@@ -148,13 +151,32 @@ export default function AdminClients() {
     e.preventDefault();
     setErr("");
     setMsg("");
+    if (!form.account_manager_user_id) {
+      setErr("Account manager is required");
+      return;
+    }
+    if (!form.sm_email) {
+      setErr("Site manager email is required — credentials are emailed on create");
+      return;
+    }
     if (!form.sm_password || form.sm_password.length < 6) {
       setErr("Site manager password is required (min 6 characters)");
       return;
     }
     try {
-      await api.post("/clients", sitePayload(form, { includeSmPassword: true }));
-      setMsg("Site and site manager created. Account manager linked if selected.");
+      const { data } = await api.post("/clients", sitePayload(form, { includeSmPassword: true }));
+      const mail = data?.credentials_email;
+      if (mail?.ok) {
+        setMsg(
+          `Site created. Login credentials emailed to ${mail.to}${
+            mail.channel === "stub" ? " (mail stub — configure SMTP for live email)" : ""
+          }.`
+        );
+      } else {
+        setMsg(
+          `Site created, but credentials email failed${mail?.error ? `: ${mail.error}` : ""}. Share site code + password manually.`
+        );
+      }
       setForm(emptyForm());
       setShowAdd(false);
       load();
@@ -211,13 +233,16 @@ export default function AdminClients() {
         className="border rounded-lg px-3 py-2 bg-white md:col-span-2"
         value={value.account_manager_user_id}
         onChange={(e) => setValue({ ...value, account_manager_user_id: e.target.value })}
+        required
       >
-        <option value="">Account manager (optional)</option>
-        {accountManagers.map((am) => (
-          <option key={am.id} value={am.id}>
-            {am.full_name} — {am.email}
-          </option>
-        ))}
+        <option value="">Account manager *</option>
+        {accountManagers
+          .filter((am) => am.is_active !== 0 && am.is_active !== false)
+          .map((am) => (
+            <option key={am.id} value={am.id}>
+              {am.full_name} — {am.email}
+            </option>
+          ))}
       </select>
       <input
         className="border rounded-lg px-3 py-2"
@@ -272,19 +297,30 @@ export default function AdminClients() {
           </option>
         ))}
       </select>
-      <label className="block md:col-span-2">
-        <span className="text-xs font-semibold text-slate-600">SLA — max vehicle age (years)</span>
+      <label className="block">
+        <span className="text-xs font-semibold text-slate-600">
+          SLA — max vehicle age (years, max 15)
+        </span>
         <input
           className="mt-1 w-full border rounded-lg px-3 py-2"
           type="number"
           min={1}
-          max={30}
-          placeholder="e.g. 3"
+          max={15}
+          placeholder="15"
           value={value.sla_max_age_years}
           onChange={(e) =>
             setValue({ ...value, sla_max_age_years: e.target.value.replace(/\D/g, "").slice(0, 2) })
           }
         />
+      </label>
+      <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 self-end pb-2">
+        <input
+          type="checkbox"
+          className="rounded border-slate-300"
+          checked={value.is_active !== false}
+          onChange={(e) => setValue({ ...value, is_active: e.target.checked })}
+        />
+        Site active
       </label>
 
       <div className="md:col-span-2 border-t border-slate-100 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -300,10 +336,11 @@ export default function AdminClients() {
       <input
         className="border rounded-lg px-3 py-2"
         type="email"
-        placeholder="Site manager email (optional — for notifications)"
+        placeholder="Site manager email * (credentials sent here)"
         value={value.sm_email}
         onChange={(e) => setValue({ ...value, sm_email: e.target.value })}
-        title="Optional. Site Manager signs in with Site code, not email."
+        required={createMode}
+        title="Required on create. Login remains Site code; email receives credentials."
       />
       <input
         className="border rounded-lg px-3 py-2"
@@ -342,9 +379,9 @@ export default function AdminClients() {
         <div>
           <h1 className="text-2xl font-bold text-btt-navy">Sites</h1>
           <p className="text-sm text-slate-600 mt-1">
-            All sites are listed below. Use <strong>Add site</strong> when you need to create a site with
-            its site manager and optional account manager. Site code (8–10 alphanumeric) is the Site
-            Manager login; email is optional for notifications only.
+            Create a site with a required account manager and site manager. Site code (8–10 alphanumeric)
+            is the Site Manager login; credentials are emailed to the site manager. SLA defaults to max
+            vehicle age under 15 years. Sites can be set active/inactive.
           </p>
         </div>
         <button
@@ -366,7 +403,7 @@ export default function AdminClients() {
       </div>
 
       {msg && <p className="mb-3 text-sm text-green-700">{msg}</p>}
-      {err && showAdd && <p className="mb-3 text-sm text-red-700">{err}</p>}
+      {err && <p className="mb-3 text-sm text-red-700">{err}</p>}
 
       {showAdd && (
         <form
@@ -424,12 +461,15 @@ export default function AdminClients() {
               <th className="text-left p-3">Site manager</th>
               <th className="text-left p-3">Account manager</th>
               <th className="text-left p-3">SLA</th>
-              <th className="text-left p-3 w-20"> </th>
+              <th className="text-left p-3">Status</th>
+              <th className="text-left p-3 w-36"> </th>
             </tr>
           </thead>
           <tbody>
-            {filteredRows.map((c) => (
-              <tr key={c.id} className="border-t border-slate-100">
+            {filteredRows.map((c) => {
+              const active = !(c.is_active === 0 || c.is_active === false);
+              return (
+              <tr key={c.id} className={`border-t border-slate-100 ${active ? "" : "bg-slate-50 opacity-80"}`}>
                 <td className="p-3 font-medium">{c.name}</td>
                 <td className="p-3 font-mono">{c.site_code || "—"}</td>
                 <td className="p-3">
@@ -439,8 +479,17 @@ export default function AdminClients() {
                   ) : null}
                 </td>
                 <td className="p-3 text-slate-600">{c.account_manager_names || "—"}</td>
-                <td className="p-3">{c.sla_max_age_years ? `< ${c.sla_max_age_years} yrs` : "—"}</td>
+                <td className="p-3">{c.sla_max_age_years ? `< ${c.sla_max_age_years} yrs` : "< 15 yrs"}</td>
                 <td className="p-3">
+                  <span
+                    className={`text-xs font-semibold px-2 py-0.5 rounded ${
+                      active ? "bg-green-100 text-green-800" : "bg-slate-200 text-slate-700"
+                    }`}
+                  >
+                    {active ? "Active" : "Inactive"}
+                  </span>
+                </td>
+                <td className="p-3 whitespace-nowrap space-x-3">
                   <button
                     type="button"
                     className="text-btt-navy font-medium hover:underline"
@@ -448,12 +497,29 @@ export default function AdminClients() {
                   >
                     Edit
                   </button>
+                  <button
+                    type="button"
+                    className="text-amber-800 font-medium hover:underline"
+                    onClick={async () => {
+                      setErr("");
+                      try {
+                        await api.patch(`/clients/${c.id}`, { is_active: !active });
+                        setMsg(`Site ${c.name} marked ${active ? "inactive" : "active"}.`);
+                        load();
+                      } catch (ex) {
+                        setErr(ex.response?.data?.error || ex.message);
+                      }
+                    }}
+                  >
+                    {active ? "Deactivate" : "Activate"}
+                  </button>
                 </td>
               </tr>
-            ))}
+            );
+            })}
             {!filteredRows.length && (
               <tr>
-                <td colSpan={6} className="p-4 text-slate-500">
+                <td colSpan={7} className="p-4 text-slate-500">
                   {rows.length
                     ? "No sites match your filter."
                     : (

@@ -322,7 +322,9 @@ export default function AdminVehicles() {
                     required
                   >
                     <option value="">Site *</option>
-                    {clients.map((c) => (
+                    {clients
+                      .filter((c) => !(c.is_active === 0 || c.is_active === false))
+                      .map((c) => (
                       <option key={c.id} value={c.id}>
                         {clientLabel(c)}
                       </option>
@@ -562,6 +564,7 @@ export default function AdminVehicles() {
                   {clients.map((c) => (
                     <option key={c.id} value={c.id}>
                       {clientLabel(c)}
+                      {c.is_active === 0 || c.is_active === false ? " (inactive)" : ""}
                     </option>
                   ))}
                 </select>

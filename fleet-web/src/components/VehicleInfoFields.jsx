@@ -772,7 +772,10 @@ export default function VehicleInfoFields({
       <div>
         <div className="text-sm font-bold text-btt-navy mb-2">Vehicle information</div>
         <div className={grid}>
-          <Labeled label="Registered date">
+          <Labeled
+            label="Registered date *"
+            hint="Vehicle age must be younger than 15 years (site SLA may be stricter)"
+          >
             <input
               className={inputCls}
               type="date"
@@ -782,6 +785,7 @@ export default function VehicleInfoFields({
                 const y = d ? Number(d.slice(0, 4)) : "";
                 set({ registered_date: d, manufacture_year: y ? String(y) : "" });
               }}
+              required
             />
           </Labeled>
 

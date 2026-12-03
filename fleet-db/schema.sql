@@ -37,10 +37,12 @@ CREATE TABLE clients (
   start_date DATE NULL,
   vendor_type ENUM('SINGLE','MULTIPLE') NULL,
   sla_max_age_years SMALLINT UNSIGNED NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uq_clients_site_code (site_code),
-  KEY ix_clients_name (name)
+  KEY ix_clients_name (name),
+  KEY ix_clients_active (is_active)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE users (

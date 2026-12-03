@@ -2,6 +2,7 @@ import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { query, queryOne, execute } from "../db.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
+import { sendAccountManagerCredentialsEmail } from "../services/mail.js";
 
 const r = Router();
 r.use(requireAuth, requireAdmin);
@@ -71,14 +72,18 @@ r.post("/", async (req, res) => {
       : [];
 
   for (const cid of ids) {
-    const c = await queryOne("SELECT id FROM clients WHERE id = ?", [cid]);
+    const c = await queryOne("SELECT id, is_active FROM clients WHERE id = ?", [cid]);
     if (!c) return res.status(400).json({ error: `Invalid client_id ${cid}` });
+    if (c.is_active === 0 || c.is_active === false) {
+      return res.status(400).json({ error: `Site ${cid} is inactive` });
+    }
   }
 
   const hash = await bcrypt.hash(plain, 10);
+  const loginEmail = email.trim().toLowerCase();
   const ures = await execute(
-    "INSERT INTO users (email, password_hash, role, full_name, phone) VALUES (?,?,?,?,?)",
-    [email.trim().toLowerCase(), hash, "account_manager", full_name, phoneNorm]
+    "INSERT INTO users (email, password_hash, role, full_name, phone, is_active) VALUES (?,?,?,?,?,1)",
+    [loginEmail, hash, "account_manager", full_name, phoneNorm]
   );
   for (const cid of ids) {
     await execute(
@@ -86,7 +91,26 @@ r.post("/", async (req, res) => {
       [cid, ures.insertId]
     );
   }
-  res.status(201).json({ ...(await loadAccountManager(ures.insertId)), password_set: true });
+
+  const loginUrl = (process.env.PUBLIC_WEB_ORIGIN || "").split(",")[0]?.trim() || null;
+  const mailRes = await sendAccountManagerCredentialsEmail({
+    to: loginEmail,
+    fullName: full_name,
+    email: loginEmail,
+    password: plain,
+    loginUrl,
+  });
+
+  res.status(201).json({
+    ...(await loadAccountManager(ures.insertId)),
+    password_set: true,
+    credentials_email: {
+      ok: Boolean(mailRes.ok),
+      channel: mailRes.channel || null,
+      error: mailRes.error || null,
+      to: loginEmail,
+    },
+  });
 });
 
 r.patch("/:id", async (req, res) => {

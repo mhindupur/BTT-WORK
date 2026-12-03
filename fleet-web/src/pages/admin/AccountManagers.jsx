@@ -24,6 +24,7 @@ export default function AdminAccountManagers() {
   const [err, setErr] = useState("");
   const [search, setSearch] = useState("");
   const [showAdd, setShowAdd] = useState(false);
+  const [siteQuery, setSiteQuery] = useState("");
 
   async function load() {
     const [am, cl] = await Promise.all([api.get("/account-managers"), api.get("/clients")]);
@@ -93,16 +94,27 @@ export default function AdminAccountManagers() {
       return;
     }
     try {
-      await api.post("/account-managers", {
+      const { data } = await api.post("/account-managers", {
         email: form.email,
         full_name: form.full_name,
         phone: phone || null,
         password: form.password,
         client_ids: form.client_ids.map(Number),
       });
-      setMsg(
-        `Account manager created for ${form.email}. They can sign in with view-only access to the selected sites and the site managers under those sites.`
-      );
+      const mail = data?.credentials_email;
+      if (mail?.ok) {
+        setMsg(
+          `Account manager created. Login credentials emailed to ${mail.to}${
+            mail.channel === "stub" ? " (mail stub — configure SMTP for live email)" : ""
+          }.`
+        );
+      } else {
+        setMsg(
+          `Account manager created, but credentials email failed${
+            mail?.error ? `: ${mail.error}` : ""
+          }. Share email + password manually.`
+        );
+      }
       setForm({ email: "", full_name: "", phone: "", password: "", client_ids: [] });
       setShowAdd(false);
       load();
@@ -123,9 +135,22 @@ export default function AdminAccountManagers() {
       await api.patch(`/account-managers/${editing.id}`, {
         full_name: editing.full_name,
         phone: phone || null,
+        is_active: editing.is_active !== false,
         client_ids: editing.client_ids.map(Number),
       });
       setEditing(null);
+      load();
+    } catch (ex) {
+      setErr(ex.response?.data?.error || ex.message);
+    }
+  }
+
+  async function toggleActive(am) {
+    const currentlyActive = !(am.is_active === 0 || am.is_active === false);
+    setErr("");
+    try {
+      await api.patch(`/account-managers/${am.id}`, { is_active: currentlyActive ? 0 : 1 });
+      setMsg(`${am.full_name} marked ${currentlyActive ? "inactive" : "active"}.`);
       load();
     } catch (ex) {
       setErr(ex.response?.data?.error || ex.message);
@@ -149,32 +174,54 @@ export default function AdminAccountManagers() {
     }
   }
 
-  const siteChecklist = (selected, onChangeSelected) => (
-    <div className="md:col-span-2 border rounded-lg p-3 max-h-48 overflow-y-auto space-y-1 bg-slate-50">
-      <div className="text-xs font-semibold text-slate-600 mb-1">
-        Assign sites (required for access) — site managers at these sites report under this account manager
+  const siteChecklist = (selected, onChangeSelected) => {
+    const q = siteQuery.trim().toLowerCase();
+    const visible = clients.filter((c) => {
+      if (c.is_active === 0 || c.is_active === false) return selected.includes(String(c.id));
+      if (!q) return true;
+      const hay = `${c.name || ""} ${c.site_code || ""} ${c.site_manager_name || ""}`.toLowerCase();
+      return hay.includes(q);
+    });
+    return (
+      <div className="md:col-span-2 border rounded-lg p-3 max-h-56 overflow-y-auto space-y-2 bg-slate-50">
+        <div className="text-xs font-semibold text-slate-600">
+          Assign sites — search and select. Site managers at these sites report under this account manager.
+        </div>
+        <input
+          className="w-full border rounded-lg px-3 py-2 text-sm bg-white"
+          placeholder="Search sites by name, code, or site manager…"
+          value={siteQuery}
+          onChange={(e) => setSiteQuery(e.target.value)}
+        />
+        {!clients.length && (
+          <p className="text-xs text-slate-500">No sites yet — create a site first under Sites.</p>
+        )}
+        {clients.length && !visible.length ? (
+          <p className="text-xs text-slate-500">No sites match “{siteQuery}”.</p>
+        ) : null}
+        {visible.map((c) => {
+          const sid = String(c.id);
+          const inactive = c.is_active === 0 || c.is_active === false;
+          return (
+            <label key={c.id} className={`flex items-center gap-2 text-sm ${inactive ? "opacity-60" : ""}`}>
+              <input
+                type="checkbox"
+                checked={selected.includes(sid)}
+                onChange={() => onChangeSelected(toggleIn(selected, sid))}
+              />
+              <span>
+                {clientLabel(c)}
+                {inactive ? <span className="text-amber-800"> (inactive)</span> : null}
+                {c.site_manager_name ? (
+                  <span className="text-slate-500"> — SM: {c.site_manager_name}</span>
+                ) : null}
+              </span>
+            </label>
+          );
+        })}
       </div>
-      {!clients.length && <p className="text-xs text-slate-500">No sites yet — create a site first under Sites.</p>}
-      {clients.map((c) => {
-        const sid = String(c.id);
-        return (
-          <label key={c.id} className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={selected.includes(sid)}
-              onChange={() => onChangeSelected(toggleIn(selected, sid))}
-            />
-            <span>
-              {clientLabel(c)}
-              {c.site_manager_name ? (
-                <span className="text-slate-500"> — SM: {c.site_manager_name}</span>
-              ) : null}
-            </span>
-          </label>
-        );
-      })}
-    </div>
-  );
+    );
+  };
 
   return (
     <div>
@@ -274,16 +321,28 @@ export default function AdminAccountManagers() {
               <th className="text-left p-3">Name</th>
               <th className="text-left p-3">Email</th>
               <th className="text-left p-3">Assigned sites</th>
-              <th className="text-left p-3 w-52"> </th>
+              <th className="text-left p-3">Status</th>
+              <th className="text-left p-3 w-56"> </th>
             </tr>
           </thead>
           <tbody>
-            {filteredRows.map((am) => (
-              <tr key={am.id} className="border-t border-slate-100">
+            {filteredRows.map((am) => {
+              const active = !(am.is_active === 0 || am.is_active === false);
+              return (
+              <tr key={am.id} className={`border-t border-slate-100 ${active ? "" : "bg-slate-50 opacity-80"}`}>
                 <td className="p-3 font-medium">{am.full_name}</td>
                 <td className="p-3">{am.email}</td>
                 <td className="p-3 text-slate-600">
                   {(am.sites || []).map((s) => s.site_code || s.name).join(", ") || "—"}
+                </td>
+                <td className="p-3">
+                  <span
+                    className={`text-xs font-semibold px-2 py-0.5 rounded ${
+                      active ? "bg-green-100 text-green-800" : "bg-slate-200 text-slate-700"
+                    }`}
+                  >
+                    {active ? "Active" : "Inactive"}
+                  </span>
                 </td>
                 <td className="p-3 whitespace-nowrap space-x-3">
                   <button
@@ -295,11 +354,19 @@ export default function AdminAccountManagers() {
                         full_name: am.full_name,
                         phone: am.phone || "",
                         email: am.email,
+                        is_active: active,
                         client_ids: (am.client_ids || []).map(String),
                       })
                     }
                   >
                     Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="text-amber-800 font-medium hover:underline"
+                    onClick={() => toggleActive(am)}
+                  >
+                    {active ? "Deactivate" : "Activate"}
                   </button>
                   <button
                     type="button"
@@ -310,10 +377,11 @@ export default function AdminAccountManagers() {
                   </button>
                 </td>
               </tr>
-            ))}
+            );
+            })}
             {!filteredRows.length && (
               <tr>
-                <td colSpan={4} className="p-4 text-slate-500">
+                <td colSpan={5} className="p-4 text-slate-500">
                   {rows.length ? "No account managers match your search." : "No account managers yet."}
                 </td>
               </tr>
@@ -342,6 +410,15 @@ export default function AdminAccountManagers() {
               onChange={(phone) => setEditing({ ...editing, phone })}
               placeholder="Phone (10 digits)"
             />
+            <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                className="rounded border-slate-300"
+                checked={editing.is_active !== false}
+                onChange={(e) => setEditing({ ...editing, is_active: e.target.checked })}
+              />
+              Account manager active
+            </label>
             {siteChecklist(editing.client_ids, (next) => setEditing({ ...editing, client_ids: next }))}
             <button
               type="button"

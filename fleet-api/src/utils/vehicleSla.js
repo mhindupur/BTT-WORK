@@ -1,3 +1,6 @@
+/** Global hard cap: vehicle age must be younger than this many years. */
+export const GLOBAL_MAX_VEHICLE_AGE_YEARS = 15;
+
 export function vehicleAgeYears(registrationDate, manufactureYear, asOf = new Date()) {
   let start = null;
   if (registrationDate) {
@@ -13,36 +16,44 @@ export function vehicleAgeYears(registrationDate, manufactureYear, asOf = new Da
   return years;
 }
 
-/** Site SLA: vehicles must be younger than slaMaxAgeYears (e.g. 3 = under 3 years). */
+/** Effective SLA years for a site (site override capped by global max; default = global max). */
+export function effectiveSlaYears(client) {
+  const raw = client?.sla_max_age_years != null ? Number(client.sla_max_age_years) : null;
+  if (!raw || raw <= 0) return GLOBAL_MAX_VEHICLE_AGE_YEARS;
+  return Math.min(raw, GLOBAL_MAX_VEHICLE_AGE_YEARS);
+}
+
+/**
+ * Vehicles must be younger than the effective SLA (default/global max 15 years).
+ * Uses registered_date when present, else registration_date.
+ */
 export function assertVehicleSla(client, fields) {
-  const sla = client?.sla_max_age_years != null ? Number(client.sla_max_age_years) : null;
-  if (!sla || sla <= 0) return null;
-  const regDate = fields.registration_date || null;
+  const sla = effectiveSlaYears(client);
+  const regDate = fields.registered_date || fields.registration_date || null;
   if (!regDate) {
     return {
-      error: `This site requires vehicles younger than ${sla} year(s). Date of registration is required.`,
+      error: `Registered date is required. Vehicles must be younger than ${sla} year(s) (SLA).`,
       status: 400,
     };
   }
   const age = vehicleAgeYears(regDate, fields.manufacture_year);
   if (age != null && age >= sla) {
     return {
-      error: `Vehicle is ${age} year(s) old. Site SLA allows vehicles younger than ${sla} year(s) (from date of registration).`,
+      error: `Vehicle is ${age} year(s) old. SLA allows vehicles younger than ${sla} year(s) (from registered date).`,
       status: 400,
     };
   }
   return null;
 }
 
-export const SLA_SELECT = `c.site_code, c.sla_max_age_years,
+export const SLA_SELECT = `c.site_code, c.sla_max_age_years, c.is_active AS client_is_active,
   TIMESTAMPDIFF(YEAR,
-    COALESCE(v.registration_date, IF(v.manufacture_year IS NULL, NULL, STR_TO_DATE(CONCAT(v.manufacture_year,'-01-01'), '%Y-%m-%d'))),
+    COALESCE(v.registered_date, v.registration_date, IF(v.manufacture_year IS NULL, NULL, STR_TO_DATE(CONCAT(v.manufacture_year,'-01-01'), '%Y-%m-%d'))),
     CURDATE()) AS vehicle_age_years,
   CASE
-    WHEN c.sla_max_age_years IS NULL OR c.sla_max_age_years <= 0 THEN 0
-    WHEN COALESCE(v.registration_date, IF(v.manufacture_year IS NULL, NULL, STR_TO_DATE(CONCAT(v.manufacture_year,'-01-01'), '%Y-%m-%d'))) IS NULL THEN 0
+    WHEN COALESCE(v.registered_date, v.registration_date, IF(v.manufacture_year IS NULL, NULL, STR_TO_DATE(CONCAT(v.manufacture_year,'-01-01'), '%Y-%m-%d'))) IS NULL THEN 0
     WHEN TIMESTAMPDIFF(YEAR,
-      COALESCE(v.registration_date, STR_TO_DATE(CONCAT(v.manufacture_year,'-01-01'), '%Y-%m-%d')),
-      CURDATE()) >= c.sla_max_age_years THEN 1
+      COALESCE(v.registered_date, v.registration_date, STR_TO_DATE(CONCAT(v.manufacture_year,'-01-01'), '%Y-%m-%d')),
+      CURDATE()) >= LEAST(COALESCE(NULLIF(c.sla_max_age_years, 0), 15), 15) THEN 1
     ELSE 0
   END AS sla_exceeded`;
