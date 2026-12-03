@@ -76,8 +76,13 @@ app.use("/api/ifsc", ifsc);
 app.use("/api/public/payments", paymentsPublic);
 
 app.use((err, _req, res, _next) => {
+  // Scanner/bots often POST non-JSON with Content-Type: application/json — not an app bug.
+  if (err?.type === "entity.parse.failed" || err instanceof SyntaxError) {
+    console.warn(`[bad-json] ${err.statusCode || 400}: ${String(err.body || err.message).slice(0, 80)}`);
+    return res.status(err.statusCode || 400).json({ error: "Invalid JSON body" });
+  }
   console.error(err);
-  res.status(500).json({ error: err.message || "Server error" });
+  res.status(err.status || err.statusCode || 500).json({ error: err.message || "Server error" });
 });
 
 app.listen(PORT, () => {
@@ -87,7 +92,7 @@ app.listen(PORT, () => {
   );
   const ifscStatus = ifscProviderStatus();
   console.log(
-    `[ifsc] configured=${ifscStatus.configured} key_len=${ifscStatus.key_length} url=${ifscStatus.url}`
+    `[ifsc] configured=${ifscStatus.configured} key=${ifscStatus.key_fingerprint} url=${ifscStatus.url}`
   );
   startExpiryReminderScheduler();
 });
