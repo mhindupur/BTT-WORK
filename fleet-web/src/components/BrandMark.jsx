@@ -1,14 +1,16 @@
+import { useCallback } from "react";
 import { BRAND } from "../constants/branding";
+import logoSrc from "../assets/nuclick-logo.png";
 
 /**
- * NUCLICK brand mark — logo image only (artwork includes title + caption).
+ * Official NUCLICK by BTT mark.
+ * Artwork includes wordmark + caption. Download deterrents applied (not foolproof).
  * variant: "full" | "compact" | "stack"
  */
 export default function BrandMark({
   variant = "full",
   className = "",
   title = BRAND.name,
-  inverted = false,
 }) {
   const heights = {
     full: "h-24",
@@ -16,15 +18,33 @@ export default function BrandMark({
     stack: "h-28",
   };
 
+  const blockMenu = useCallback((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    return false;
+  }, []);
+
+  const blockDrag = useCallback((e) => {
+    e.preventDefault();
+    return false;
+  }, []);
+
   return (
-    <div className={`flex items-center ${className}`} title={title} aria-label={title}>
-      <div className={`rounded-md ${inverted ? "bg-white px-2 py-1.5 shadow-sm" : ""}`}>
-        <img
-          src={BRAND.logoSrc}
-          alt={BRAND.name}
-          className={`${heights[variant] || heights.full} w-auto max-w-full object-contain`}
-        />
-      </div>
+    <div
+      className={`brand-logo-wrap flex items-center ${className}`}
+      title={title}
+      aria-label={title}
+      role="img"
+      onContextMenu={blockMenu}
+      onDragStart={blockDrag}
+    >
+      <img
+        src={logoSrc}
+        alt=""
+        draggable={false}
+        className={`brand-logo-img ${heights[variant] || heights.full} w-auto max-w-full object-contain rounded-md`}
+      />
+      <span className="sr-only">{BRAND.name}</span>
     </div>
   );
 }

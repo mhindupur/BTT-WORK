@@ -28,3 +28,15 @@ body {
 ::selection {
   background: rgba(42, 166, 68, 0.25);
 }
+
+/* Official logo — deter casual save / drag (not a hard security boundary). */
+.brand-logo-wrap {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.brand-logo-img {
+  pointer-events: none;
+  -webkit-user-drag: none;
+  user-drag: none;
+}
