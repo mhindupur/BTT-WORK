@@ -145,7 +145,13 @@ async function main() {
   console.log(`         email:    ${admin.email}`);
   console.log(`         password: ${admin.pass}`);
   console.log(`         phone:    ${admin.phone}`);
-  console.log("[reset] Masters kept from schema: vehicle_types, gps_vendors");
+
+  // Re-ensure masters (schema already inserts them; safe if indexes differ)
+  const { ensureDefaultVehicleTypes } = await import("./routes/vehicleTypes.js");
+  const { ensureDefaultGpsVendors } = await import("./routes/gpsVendors.js");
+  await ensureDefaultVehicleTypes();
+  await ensureDefaultGpsVendors();
+  console.log("[reset] Default vehicle types + GPS systems ensured");
   console.log("[reset] Done. Restart API if needed: pm2 restart btt-fleet-api");
 }
 

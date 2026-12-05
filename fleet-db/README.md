@@ -7,6 +7,7 @@
    `CONFIRM=YES npm --prefix fleet-api run reset:clean`  
    or `./fleet-db/reset-clean.sh`  
    Optional dump first: `CONFIRM=YES BACKUP=1 npm --prefix fleet-api run reset:clean`  
-   Uses `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `fleet-api/.env`. Do **not** run `npm run seed` after this if you want admin-only.
+   Uses `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `fleet-api/.env`. Do **not** run `npm run seed` after this if you want admin-only.  
+   Masters only (vehicle types + GPS): `npm --prefix fleet-api run seed:masters`
 
 Latest notable migration: `migration_018_vehicle_types_name_pax_unique.sql` (vehicle type uniqueness = name + passengers).

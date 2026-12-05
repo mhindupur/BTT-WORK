@@ -7,6 +7,7 @@
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
     "seed": "node src/seed.js",
+    "seed:masters": "node src/seedMasters.js",
     "reset:clean": "node src/resetDb.js",
     "ensure:admin": "node src/ensureAdmin.js"
   },
