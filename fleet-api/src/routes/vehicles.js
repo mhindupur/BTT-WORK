@@ -22,6 +22,11 @@ const uploadRoot = resolveUploadRoot();
 const vehicleDocDir = path.join(uploadRoot, "vehicles");
 fs.mkdirSync(vehicleDocDir, { recursive: true });
 
+/** Express 4: forward async errors to the error middleware (keeps API alive). */
+function asyncHandler(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+
 const uploadDoc = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, vehicleDocDir),
@@ -157,7 +162,7 @@ admin.get("/:id/documents", async (req, res) => {
   res.json(await listDocs(req.params.id, { history }));
 });
 
-admin.post("/", async (req, res) => {
+admin.post("/", asyncHandler(async (req, res) => {
   const { client_id, registration_number, site_manager_id, site_manager_ids } = req.body || {};
   if (!client_id) return res.status(400).json({ error: "client_id required" });
   const cid = Number(client_id);
@@ -206,9 +211,9 @@ admin.post("/", async (req, res) => {
     await execute("INSERT IGNORE INTO vehicle_site_managers (vehicle_id, site_manager_id) VALUES (?,?)", [vid, smid]);
   }
   res.status(201).json(await queryOne(`${VEHICLE_ADMIN_ROW} WHERE v.id = ?`, [vid]));
-});
+}));
 
-admin.patch("/:id", async (req, res) => {
+admin.patch("/:id", asyncHandler(async (req, res) => {
   const id = req.params.id;
   const existing = await queryOne("SELECT * FROM vehicles WHERE id = ?", [id]);
   if (!existing) return res.status(404).json({ error: "Not found" });
@@ -283,7 +288,7 @@ admin.patch("/:id", async (req, res) => {
   }
 
   res.json(await queryOne(`${VEHICLE_ADMIN_ROW} WHERE v.id = ?`, [id]));
-});
+}));
 
 admin.post("/:id/approve", async (req, res) => {
   const id = req.params.id;
@@ -424,7 +429,7 @@ sm.get("/mine", async (req, res) => {
 
 sm.get("/doc-types", (_req, res) => res.json(VEHICLE_DOC_TYPES));
 
-sm.post("/", async (req, res) => {
+sm.post("/", asyncHandler(async (req, res) => {
   const smRow = await queryOne("SELECT id, client_id FROM site_managers WHERE user_id = ?", [req.user.id]);
   if (!smRow) return res.status(400).json({ error: "Site manager profile missing" });
   const { registration_number } = req.body || {};
@@ -486,9 +491,9 @@ sm.post("/", async (req, res) => {
       [result.insertId]
     )
   );
-});
+}));
 
-sm.patch("/:id", async (req, res) => {
+sm.patch("/:id", asyncHandler(async (req, res) => {
   const smRow = await queryOne("SELECT id FROM site_managers WHERE user_id = ?", [req.user.id]);
   if (!smRow) return res.status(400).json({ error: "Site manager profile missing" });
   const access = await smCanAccessVehicle(smRow.id, req.params.id);
@@ -543,11 +548,11 @@ sm.patch("/:id", async (req, res) => {
       [existing.id]
     )
   );
-});
+}));
 
 
 /** Re-register an inactive vehicle: reactivate, optionally restore valid docs, send through review again. */
-sm.post("/:id/reactivate", async (req, res) => {
+sm.post("/:id/reactivate", asyncHandler(async (req, res) => {
   const smRow = await queryOne("SELECT id, client_id FROM site_managers WHERE user_id = ?", [req.user.id]);
   if (!smRow) return res.status(400).json({ error: "Site manager profile missing" });
   const existing = await queryOne("SELECT * FROM vehicles WHERE id = ?", [req.params.id]);
@@ -641,7 +646,7 @@ sm.post("/:id/reactivate", async (req, res) => {
     documents: await listDocs(existing.id),
     message: "Vehicle re-activated as draft. Review documents and submit for admin approval again.",
   });
-});
+}));
 
 sm.get("/:id/documents", async (req, res) => {
   const smRow = await queryOne("SELECT id FROM site_managers WHERE user_id = ?", [req.user.id]);

@@ -159,37 +159,51 @@ export function vehicleFieldValues(f, typeRes) {
   ];
 }
 
-/** Persist driver / bank extras added in migrations 014–015. */
+/** Persist driver / bank extras added in migrations 014–016. */
 export async function persistDriverExtraFields(execute, vehicleId, f) {
-  await execute(
-    `UPDATE vehicles SET
-      driver_license_number=?, driver_license_expiry=?,
-      driver_emergency_phone=?, driver_blood_group=?,
-      driver_same_as_owner=?, driver_aadhaar_number=?,
-      driver_police_verification_expiry=?, driver_badge_expiry=?,
-      passbook_category=?, pan_number=?, party_aadhaar_number=?, sub_vendor_code=?,
-      lifetime_tax=?, owner_aadhaar_number=?, account_branch=?, account_city=?
-     WHERE id=?`,
-    [
-      f.driver_license_number ?? null,
-      f.driver_license_expiry ?? null,
-      f.driver_emergency_phone ?? null,
-      f.driver_blood_group ?? null,
-      f.driver_same_as_owner ? 1 : 0,
-      f.driver_aadhaar_number ?? null,
-      f.driver_police_verification_expiry ?? null,
-      f.driver_badge_expiry ?? null,
-      f.passbook_category || null,
-      f.pan_number ?? null,
-      f.party_aadhaar_number ?? null,
-      f.sub_vendor_code ?? null,
-      f.lifetime_tax ? 1 : 0,
-      f.owner_aadhaar_number ?? null,
-      f.account_branch ?? null,
-      f.account_city ?? null,
-      vehicleId,
-    ]
-  );
+  try {
+    await execute(
+      `UPDATE vehicles SET
+        driver_license_number=?, driver_license_expiry=?,
+        driver_emergency_phone=?, driver_blood_group=?,
+        driver_same_as_owner=?, driver_aadhaar_number=?,
+        driver_police_verification_expiry=?, driver_badge_expiry=?,
+        passbook_category=?, pan_number=?, party_aadhaar_number=?, sub_vendor_code=?,
+        lifetime_tax=?, owner_aadhaar_number=?, account_branch=?, account_city=?
+       WHERE id=?`,
+      [
+        f.driver_license_number ?? null,
+        f.driver_license_expiry ?? null,
+        f.driver_emergency_phone ?? null,
+        f.driver_blood_group ?? null,
+        f.driver_same_as_owner ? 1 : 0,
+        f.driver_aadhaar_number ?? null,
+        f.driver_police_verification_expiry ?? null,
+        f.driver_badge_expiry ?? null,
+        f.passbook_category || null,
+        f.pan_number ?? null,
+        f.party_aadhaar_number ?? null,
+        f.sub_vendor_code ?? null,
+        f.lifetime_tax ? 1 : 0,
+        f.owner_aadhaar_number ?? null,
+        f.account_branch ?? null,
+        f.account_city ?? null,
+        vehicleId,
+      ]
+    );
+  } catch (e) {
+    if (e?.code === "ER_BAD_FIELD_ERROR") {
+      const err = new Error(
+        "Database schema is outdated (missing vehicle driver/bank columns). " +
+          "Restart the API (auto-migrates) or apply fleet-db/migration_015_passbook_driver_bank.sql " +
+          "and migration_016_lifetime_tax_owner_aadhaar_bank.sql."
+      );
+      err.status = 500;
+      err.cause = e;
+      throw err;
+    }
+    throw e;
+  }
 }
 
 function digits10(v) {

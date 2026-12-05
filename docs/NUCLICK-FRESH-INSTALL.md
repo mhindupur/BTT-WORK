@@ -356,9 +356,10 @@ Note: `curl http://…` may return **301** after Certbot — use `https://`.
 cd /opt/btt/BTT-WORK
 git pull origin cursor/btt-fleet-proposal
 
-# apply only new migrations as needed, e.g.:
-# mysql -ubtt -p -h 127.0.0.1 btt_fleet < fleet-db/migration_015_passbook_driver_bank.sql
-# mysql -ubtt -p -h 127.0.0.1 btt_fleet < fleet-db/migration_016_lifetime_tax_owner_aadhaar_bank.sql
+# Required if DB was reset from an older schema (missing driver/bank columns crash Add Vehicle).
+# Idempotent; API boot also auto-adds these columns via ensureVehicleSchema.
+mysql -ubtt -p -h 127.0.0.1 btt_fleet < fleet-db/migration_015_passbook_driver_bank.sql
+mysql -ubtt -p -h 127.0.0.1 btt_fleet < fleet-db/migration_016_lifetime_tax_owner_aadhaar_bank.sql
 
 cd fleet-api && npm install --omit=dev
 unset DATABASE_URL

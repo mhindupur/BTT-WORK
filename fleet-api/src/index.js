@@ -23,6 +23,7 @@ import { driversAdmin, driversSm } from "./routes/drivers.js";
 import expiryReminders from "./routes/expiryReminders.js";
 import ifsc, { ifscProviderStatus } from "./routes/ifsc.js";
 import { startExpiryReminderScheduler } from "./services/expiryReminders.js";
+import { ensureVehicleSchema } from "./ensureVehicleSchema.js";
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
@@ -85,14 +86,29 @@ app.use((err, _req, res, _next) => {
   res.status(err.status || err.statusCode || 500).json({ error: err.message || "Server error" });
 });
 
-app.listen(PORT, () => {
-  console.log(`BTT Fleet API http://127.0.0.1:${PORT}`);
-  console.log(
-    `[cors] PUBLIC_WEB_ORIGIN=${process.env.PUBLIC_WEB_ORIGIN || "(unset → reflect any)"}`
-  );
-  const ifscStatus = ifscProviderStatus();
-  console.log(
-    `[ifsc] configured=${ifscStatus.configured} key=${ifscStatus.key_fingerprint} url=${ifscStatus.url}`
-  );
-  startExpiryReminderScheduler();
+async function boot() {
+  try {
+    await ensureVehicleSchema();
+  } catch (e) {
+    console.error("[schema] ensureVehicleSchema failed:", e.message || e);
+    process.exit(1);
+  }
+
+  app.listen(PORT, () => {
+    console.log(`BTT Fleet API http://127.0.0.1:${PORT}`);
+    console.log(
+      `[cors] PUBLIC_WEB_ORIGIN=${process.env.PUBLIC_WEB_ORIGIN || "(unset → reflect any)"}`
+    );
+    const ifscStatus = ifscProviderStatus();
+    console.log(
+      `[ifsc] configured=${ifscStatus.configured} key=${ifscStatus.key_fingerprint} url=${ifscStatus.url}`
+    );
+    startExpiryReminderScheduler();
+  });
+}
+
+boot();
+
+process.on("unhandledRejection", (err) => {
+  console.error("[unhandledRejection]", err?.message || err);
 });
