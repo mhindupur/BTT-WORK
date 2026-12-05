@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import api, { mediaUrl } from "../../api";
 import DocUploadCard from "../../components/DocUploadCard";
 import ListToolbar from "../../components/ListToolbar";
@@ -95,6 +95,8 @@ export default function SmVehicles() {
   const [msg, setMsg] = useState("");
   const [saving, setSaving] = useState(false);
   const [reactivateOffer, setReactivateOffer] = useState(null);
+  // Survives any accidental form-state File wipes until save completes.
+  const pendingFilesRef = useRef({});
 
   const selected = rows.find((r) => Number(r.id) === Number(selectedId));
   const regForProof = selected?.registered_date || selected?.registration_date || "";
@@ -226,14 +228,47 @@ export default function SmVehicles() {
     return () => setSidebarCollapsed(false);
   }, [showAdd, setSidebarCollapsed]);
 
-  async function uploadDocsForVehicle(vehicleId, sourceForm) {
-    const uploads = [];
-    if (sourceForm.rc_file) {
-      uploads.push({ file: sourceForm.rc_file, docType: "RC", expiry: "" });
+  function rememberFile(docType, file) {
+    if (!docType) return;
+    if (file instanceof File) pendingFilesRef.current[docType] = file;
+    else if (file == null) delete pendingFilesRef.current[docType];
+  }
+
+  function syncPendingFilesFromForm(sourceForm) {
+    if (!sourceForm || typeof sourceForm !== "object") return;
+    if (Object.prototype.hasOwnProperty.call(sourceForm, "rc_file")) {
+      rememberFile("RC", sourceForm.rc_file);
     }
     for (const spec of COMPLIANCE_UPLOAD_SPECS) {
-      const file = sourceForm[spec.fileKey];
-      if (!file) continue;
+      if (Object.prototype.hasOwnProperty.call(sourceForm, spec.fileKey)) {
+        rememberFile(spec.docType, sourceForm[spec.fileKey]);
+      }
+    }
+  }
+
+  /** Drop-in setForm that remembers File objects outside React state. */
+  function setFormAndRemember(next) {
+    setForm((prev) => {
+      const resolved = typeof next === "function" ? next(prev) : next;
+      syncPendingFilesFromForm(resolved);
+      return resolved;
+    });
+  }
+
+  async function uploadDocsForVehicle(vehicleId, sourceForm) {
+    syncPendingFilesFromForm(sourceForm);
+    const bag = pendingFilesRef.current;
+    const uploads = [];
+    if (bag.RC instanceof File || sourceForm.rc_file instanceof File) {
+      uploads.push({
+        file: bag.RC || sourceForm.rc_file,
+        docType: "RC",
+        expiry: "",
+      });
+    }
+    for (const spec of COMPLIANCE_UPLOAD_SPECS) {
+      const file = bag[spec.docType] || sourceForm[spec.fileKey];
+      if (!(file instanceof File)) continue;
       uploads.push({
         file,
         docType: spec.docType,
@@ -244,14 +279,14 @@ export default function SmVehicles() {
     const failed = [];
     for (const u of uploads) {
       const fd = new FormData();
-      fd.append("file", u.file);
+      fd.append("file", u.file, u.file.name || `${u.docType}.bin`);
       fd.append("doc_type", u.docType);
       if (u.expiry && isExpiryAfterToday(u.expiry)) fd.append("expiry_date", u.expiry);
       try {
-        await api.post(`/sm/vehicles/${vehicleId}/documents`, fd, {
-          headers: { "Content-Type": "multipart/form-data" },
-        });
+        // Do NOT set Content-Type manually — browser must include multipart boundary.
+        await api.post(`/sm/vehicles/${vehicleId}/documents`, fd);
         ok.push(u.docType);
+        delete pendingFilesRef.current[u.docType];
       } catch (uploadEx) {
         const detail = uploadEx.response?.data?.error || uploadEx.message || "upload failed";
         failed.push(`${u.docType}: ${detail}`);
@@ -267,6 +302,8 @@ export default function SmVehicles() {
     setMsg("");
     setReactivateOffer(null);
     setSaving(true);
+    // Snapshot files before any state clears.
+    syncPendingFilesFromForm(form);
     try {
       const reg = normalizeVehicleRegistration(form.registration_number);
       if (!reg) {
@@ -296,6 +333,7 @@ export default function SmVehicles() {
         );
       }
 
+      if (!uploadSummary.failed.length) pendingFilesRef.current = {};
       setForm(emptyForm());
       setDocPreview(null);
       setShowAdd(false);
@@ -361,12 +399,14 @@ export default function SmVehicles() {
     setMsg("");
     setUploadingType(section.type);
     const fd = new FormData();
-    fd.append("file", file);
+    fd.append("file", file, file.name || `${section.type}.bin`);
     fd.append("doc_type", section.type);
     const exp = expiryByType[section.type];
     if (exp && isExpiryAfterToday(exp)) fd.append("expiry_date", exp);
     try {
+      // Do NOT set Content-Type manually — browser must include multipart boundary.
       await api.post(`/sm/vehicles/${selectedId}/documents`, fd);
+      rememberFile(section.type, null);
       setMsg(`${section.title} uploaded. Set expiry from the preview if required.`);
       await loadDocs(selectedId);
       await load();
@@ -697,17 +737,21 @@ export default function SmVehicles() {
             setShowAdd((v) => {
               const next = !v;
               if (!next) {
+                pendingFilesRef.current = {};
                 setForm(emptyForm());
                 setDocPreview(null);
               } else {
+                pendingFilesRef.current = {};
                 setDocPreview(null);
               }
               return next;
             });
             setErr("");
             setMsg("");
-            if (showAdd) setForm(emptyForm());
-            else setSelectedId(null);
+            if (showAdd) {
+              pendingFilesRef.current = {};
+              setForm(emptyForm());
+            } else setSelectedId(null);
           }}
           aria-expanded={showAdd}
         >
@@ -740,13 +784,18 @@ export default function SmVehicles() {
                 Step 1: vehicle details. After save, upload documents and expiry dates. Menu is collapsed to
                 give more room for the RC preview — expand anytime.
               </p>
-              <RcBookUploadField value={form} onChange={setForm} onShowPreview={setDocPreview} />
+              <RcBookUploadField value={form} onChange={setFormAndRemember} onShowPreview={setDocPreview} />
               <Field label="Vehicle number (Reg No) *">
                 <input
                   className="w-full border-2 border-slate-200 rounded-xl px-3 py-3 text-base uppercase font-mono"
                   placeholder="KA01MM1234"
                   value={form.registration_number}
-                  onChange={(e) => setForm({ ...form, registration_number: formatRegInput(e.target.value) })}
+                  onChange={(e) =>
+                    setFormAndRemember((prev) => ({
+                      ...prev,
+                      registration_number: formatRegInput(e.target.value),
+                    }))
+                  }
                   required
                 />
               </Field>
@@ -780,7 +829,7 @@ export default function SmVehicles() {
               ) : null}
               <VehicleInfoFields
                 value={form}
-                onChange={setForm}
+                onChange={setFormAndRemember}
                 vehicleTypes={vehicleTypes}
                 gpsVendors={gpsVendors}
                 showStatus={false}

@@ -6,6 +6,7 @@ import DocumentPreviewPanel, {
   isAllowedUploadFile,
   previewFromFile,
 } from "./DocumentPreviewPanel";
+import { applyFormPatch } from "../utils/formState";
 
 export { default as DocumentPreviewPanel } from "./DocumentPreviewPanel";
 
@@ -33,7 +34,7 @@ export function RcBookUploadField({ value, onChange, onShowPreview, className = 
 
   function onFile(file) {
     if (!file) {
-      onChange({ ...value, rc_preview_url: "", rc_file: null });
+      applyFormPatch(onChange, { rc_preview_url: "", rc_file: null }, value);
       return;
     }
     if (!isAllowedUploadFile(file)) {
@@ -41,7 +42,8 @@ export function RcBookUploadField({ value, onChange, onShowPreview, className = 
       return;
     }
     const nextUrl = URL.createObjectURL(file);
-    onChange({ ...value, rc_preview_url: nextUrl, rc_file: file });
+    // Functional merge — do not clobber other File fields with a stale `value` snapshot.
+    applyFormPatch(onChange, { rc_preview_url: nextUrl, rc_file: file }, value);
     onShowPreview?.(previewFromFile(file, "RC Book", nextUrl));
   }
 
@@ -61,9 +63,15 @@ export function RcBookUploadField({ value, onChange, onShowPreview, className = 
           onClick={() => showRcPreview()}
         />
       </div>
-      <span className="mt-1 block text-[11px] text-slate-500">
-        PDF, JPG, JPEG, or PNG — preview opens on the right (use the eye icon anytime)
-      </span>
+      {hasFile && value?.rc_file?.name ? (
+        <span className="mt-1 block text-[11px] text-slate-500 truncate" title={value.rc_file.name}>
+          {value.rc_file.name}
+        </span>
+      ) : (
+        <span className="mt-1 block text-[11px] text-slate-500">
+          PDF, JPG, JPEG, or PNG — preview opens on the right (use the eye icon anytime)
+        </span>
+      )}
     </div>
   );
 }

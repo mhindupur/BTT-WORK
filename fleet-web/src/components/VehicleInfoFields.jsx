@@ -21,6 +21,7 @@ import {
   fitnessUploadRequired,
   pucUploadRequired as isPucUploadRequired,
 } from "../utils/vehicleReg";
+import { applyFormPatch } from "../utils/formState";
 import {
   PreviewIconButton,
   UPLOAD_ACCEPT_DOCS,
@@ -102,6 +103,7 @@ function FileWithPreview({
       return;
     }
     const nextUrl = URL.createObjectURL(next);
+    // Functional merge happens in parent set() — keeps File across parallel patches.
     set({ [fileKey]: next, [previewKey]: nextUrl });
     onShowPreview?.(previewFromFile(next, label, nextUrl));
   }
@@ -546,7 +548,9 @@ export default function VehicleInfoFields({
   dense = false,
   onShowPreview,
 }) {
-  const set = (patch) => onChange({ ...value, ...patch });
+  // Always merge against latest React state so File uploads are not wiped by
+  // concurrent effect patches (registered_date / ownership / defaults).
+  const set = (patch) => applyFormPatch(onChange, patch, value);
   // Panel-width responsive (not viewport):
   // - wide form / small PDF preview → 2–3 columns (horizontal)
   // - narrow form / large PDF preview → 1 column (vertical, full width)
@@ -565,12 +569,10 @@ export default function VehicleInfoFields({
 
   useEffect(() => {
     const today = todayISO();
-    if (value.registration_date !== today) {
-      set({ registration_date: today });
-    }
-    if (!value.ac_type) {
-      set({ ac_type: "AC" });
-    }
+    const patch = {};
+    if (value.registration_date !== today) patch.registration_date = today;
+    if (!value.ac_type) patch.ac_type = "AC";
+    if (Object.keys(patch).length) set(patch);
     // Bank details are optional — do not force a passbook category.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -578,18 +580,34 @@ export default function VehicleInfoFields({
   /** Keep FC/PUC auto-expiry in sync when Registered Date changes (RC-as-proof windows). */
   useEffect(() => {
     if (!regDate) return;
-    const patch = {};
-    if (!fitnessUploadRequired(regDate)) {
-      patch.fitness_expiry = addYearsMinusOneDay(regDate, 2);
-      patch.fc_file = null;
-      patch.fc_preview_url = "";
-    }
-    if (!isPucUploadRequired(regDate)) {
-      patch.puc_expiry = addYearsMinusOneDay(regDate, 1);
-      patch.puc_file = null;
-      patch.puc_preview_url = "";
-    }
-    if (Object.keys(patch).length) set(patch);
+    applyFormPatch(
+      onChange,
+      (prev) => {
+        const base = prev && typeof prev === "object" ? prev : value;
+        const patch = { ...base };
+        let changed = false;
+        if (!fitnessUploadRequired(regDate)) {
+          const nextExp = addYearsMinusOneDay(regDate, 2);
+          if (patch.fitness_expiry !== nextExp || patch.fc_file) {
+            patch.fitness_expiry = nextExp;
+            patch.fc_file = null;
+            patch.fc_preview_url = "";
+            changed = true;
+          }
+        }
+        if (!isPucUploadRequired(regDate)) {
+          const nextExp = addYearsMinusOneDay(regDate, 1);
+          if (patch.puc_expiry !== nextExp || patch.puc_file) {
+            patch.puc_expiry = nextExp;
+            patch.puc_file = null;
+            patch.puc_preview_url = "";
+            changed = true;
+          }
+        }
+        return changed ? patch : base;
+      },
+      value
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [regDate]);
 
