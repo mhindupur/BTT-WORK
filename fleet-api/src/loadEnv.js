@@ -7,4 +7,10 @@ import { fileURLToPath } from "url";
 const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 dotenv.config({ path: path.join(apiRoot, ".env"), override: true });
 
-export { apiRoot };
+/** Resolve UPLOAD_DIR against fleet-api root so PM2 cwd cannot scatter files. */
+function resolveUploadRoot() {
+  const raw = String(process.env.UPLOAD_DIR || "uploads").trim() || "uploads";
+  return path.isAbsolute(raw) ? raw : path.resolve(apiRoot, raw);
+}
+
+export { apiRoot, resolveUploadRoot };

@@ -93,6 +93,7 @@ export default function SmVehicles() {
   const [search, setSearch] = useState("");
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
+  const [saving, setSaving] = useState(false);
   const [reactivateOffer, setReactivateOffer] = useState(null);
 
   const selected = rows.find((r) => Number(r.id) === Number(selectedId));
@@ -210,8 +211,7 @@ export default function SmVehicles() {
       (s) => !docsByType[s.type] || docsByType[s.type]?.status === "rejected"
     );
     setDocStep(idx >= 0 ? idx : 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId]);
+  }, [selectedId, docs, activeSections, docsByType]);
 
   function resetAddForm() {
     setForm(emptyForm());
@@ -226,11 +226,47 @@ export default function SmVehicles() {
     return () => setSidebarCollapsed(false);
   }, [showAdd, setSidebarCollapsed]);
 
+  async function uploadDocsForVehicle(vehicleId, sourceForm) {
+    const uploads = [];
+    if (sourceForm.rc_file) {
+      uploads.push({ file: sourceForm.rc_file, docType: "RC", expiry: "" });
+    }
+    for (const spec of COMPLIANCE_UPLOAD_SPECS) {
+      const file = sourceForm[spec.fileKey];
+      if (!file) continue;
+      uploads.push({
+        file,
+        docType: spec.docType,
+        expiry: sourceForm[spec.expiryKey] || "",
+      });
+    }
+    const ok = [];
+    const failed = [];
+    for (const u of uploads) {
+      const fd = new FormData();
+      fd.append("file", u.file);
+      fd.append("doc_type", u.docType);
+      if (u.expiry && isExpiryAfterToday(u.expiry)) fd.append("expiry_date", u.expiry);
+      try {
+        await api.post(`/sm/vehicles/${vehicleId}/documents`, fd, {
+          headers: { "Content-Type": "multipart/form-data" },
+        });
+        ok.push(u.docType);
+      } catch (uploadEx) {
+        const detail = uploadEx.response?.data?.error || uploadEx.message || "upload failed";
+        failed.push(`${u.docType}: ${detail}`);
+        console.error(`[sm/vehicles] ${u.docType} auto-upload failed`, uploadEx);
+      }
+    }
+    return { attempted: uploads.length, ok, failed };
+  }
+
   async function create(e) {
     e.preventDefault();
     setErr("");
     setMsg("");
     setReactivateOffer(null);
+    setSaving(true);
     try {
       const reg = normalizeVehicleRegistration(form.registration_number);
       if (!reg) {
@@ -242,33 +278,24 @@ export default function SmVehicles() {
         vehicle_type_id: form.vehicle_type_id === "" ? null : Number(form.vehicle_type_id),
         ...detailsPayload(form),
       });
+      let uploadSummary = { attempted: 0, ok: [], failed: [] };
       if (data?.id) {
-        const uploads = [];
-        if (form.rc_file) {
-          uploads.push({ file: form.rc_file, docType: "RC", expiry: "" });
-        }
-        for (const spec of COMPLIANCE_UPLOAD_SPECS) {
-          const file = form[spec.fileKey];
-          if (!file) continue;
-          uploads.push({
-            file,
-            docType: spec.docType,
-            expiry: form[spec.expiryKey] || "",
-          });
-        }
-        for (const u of uploads) {
-          const fd = new FormData();
-          fd.append("file", u.file);
-          fd.append("doc_type", u.docType);
-          if (u.expiry && isExpiryAfterToday(u.expiry)) fd.append("expiry_date", u.expiry);
-          try {
-            await api.post(`/sm/vehicles/${data.id}/documents`, fd);
-          } catch (uploadEx) {
-            console.warn(`${u.docType} auto-upload failed`, uploadEx);
-          }
-        }
+        uploadSummary = await uploadDocsForVehicle(data.id, form);
       }
-      setMsg(`Vehicle ${data.registration_number} saved. Complete any remaining documents below if needed.`);
+
+      const parts = [`Vehicle ${data.registration_number} saved as draft.`];
+      if (uploadSummary.attempted === 0) {
+        parts.push(
+          "No files were attached on the form — open Upload docs below to add RC and compliance files."
+        );
+      } else if (uploadSummary.failed.length === 0) {
+        parts.push(`Uploaded ${uploadSummary.ok.length} document(s): ${uploadSummary.ok.join(", ")}.`);
+      } else {
+        parts.push(
+          `Uploaded ${uploadSummary.ok.length}/${uploadSummary.attempted}. Failed: ${uploadSummary.failed.join("; ")}. Re-upload the failed ones below.`
+        );
+      }
+
       setForm(emptyForm());
       setDocPreview(null);
       setShowAdd(false);
@@ -277,6 +304,17 @@ export default function SmVehicles() {
       setDocStep(0);
       await load();
       if (data?.id) await loadDocs(data.id);
+
+      if (uploadSummary.failed.length) {
+        setErr(parts.join(" "));
+        setMsg("");
+      } else {
+        setMsg(parts.join(" "));
+        setErr("");
+      }
+      window.setTimeout(() => {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }, 50);
     } catch (ex) {
       const data = ex.response?.data;
       if (data?.can_reactivate && data?.inactive_vehicle_id) {
@@ -285,6 +323,8 @@ export default function SmVehicles() {
         return;
       }
       setErr(data?.error || ex.message);
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -759,8 +799,12 @@ export default function SmVehicles() {
                 >
                   Cancel
                 </button>
-                <button type="submit" className="bg-btt-navy text-white rounded-xl py-2.5 px-4 font-semibold">
-                  Save & upload documents
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="bg-btt-navy text-white rounded-xl py-2.5 px-4 font-semibold disabled:opacity-60"
+                >
+                  {saving ? "Saving…" : "Save & upload documents"}
                 </button>
               </div>
             </form>

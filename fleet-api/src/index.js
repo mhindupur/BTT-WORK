@@ -1,4 +1,4 @@
-import "./loadEnv.js";
+import { resolveUploadRoot } from "./loadEnv.js";
 import express from "express";
 import cors from "cors";
 import path from "path";
@@ -26,7 +26,7 @@ import { startExpiryReminderScheduler } from "./services/expiryReminders.js";
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
-const uploadRoot = path.resolve(process.env.UPLOAD_DIR || "./uploads");
+const uploadRoot = resolveUploadRoot();
 
 for (const sub of ["indents", "fuel", "vehicles", "drivers"]) {
   fs.mkdirSync(path.join(uploadRoot, sub), { recursive: true });

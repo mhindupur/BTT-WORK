@@ -2,6 +2,7 @@ import { Router } from "express";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
+import { resolveUploadRoot } from "../loadEnv.js";
 import { query, queryOne, execute } from "../db.js";
 import { requireAuth, requireAdmin, requireSiteManager } from "../middleware/auth.js";
 import { normalizeVehicleRegistration, rcCoversFitness, rcCoversPuc } from "../utils/vehicleReg.js";
@@ -17,7 +18,7 @@ import {
 } from "../utils/vehiclePayload.js";
 import { notifyAdmin } from "../services/notifications.js";
 
-const uploadRoot = path.resolve(process.env.UPLOAD_DIR || "./uploads");
+const uploadRoot = resolveUploadRoot();
 const vehicleDocDir = path.join(uploadRoot, "vehicles");
 fs.mkdirSync(vehicleDocDir, { recursive: true });
 
@@ -92,13 +93,17 @@ async function smCanAccessVehicle(smId, vehicleId) {
 
 async function allocateVehicleSerial(clientId) {
   const c = await queryOne("SELECT site_code FROM clients WHERE id = ?", [clientId]);
-  const code = String(c?.site_code || "")
+  // Site codes are 8–10 alphanumeric; serial prefix uses up to 8 chars for stable uniqueness.
+  const full = String(c?.site_code || "")
     .toUpperCase()
-    .replace(/[^A-Z0-9]/g, "")
-    .slice(0, 5);
-  if (code.length !== 5) {
-    return { error: "Site must have a 5-character unique code (e.g. INFNG) before adding vehicles", status: 400 };
+    .replace(/[^A-Z0-9]/g, "");
+  if (full.length < 8 || full.length > 10) {
+    return {
+      error: "Site must have an 8–10 character alphanumeric site code before adding vehicles",
+      status: 400,
+    };
   }
+  const code = full.slice(0, 8);
   const rows = await query("SELECT vehicle_serial FROM vehicles WHERE client_id = ? AND vehicle_serial LIKE ?", [
     clientId,
     `${code}%`,
@@ -402,7 +407,8 @@ sm.get("/mine", async (req, res) => {
   res.json(
     await query(
       `SELECT v.*, c.name AS client_name, ${SLA_SELECT},
-         (SELECT COUNT(*) FROM vehicle_documents vd WHERE vd.vehicle_id = v.id) AS doc_count
+         (SELECT COUNT(*) FROM vehicle_documents vd
+           WHERE vd.vehicle_id = v.id AND vd.is_current = 1) AS doc_count
        FROM vehicles v
        JOIN clients c ON c.id = v.client_id
        WHERE v.is_active = 1
@@ -467,9 +473,16 @@ sm.post("/", async (req, res) => {
     [smRow.client_id, reg, serialRes.serial, ...vehicleFieldValues(f, typeRes), smRow.id, f.notes]
   );
   await persistDriverExtraFields(execute, result.insertId, f);
+  // Link SM so list/access/work queries that join vehicle_site_managers stay consistent.
+  await execute(
+    "INSERT IGNORE INTO vehicle_site_managers (vehicle_id, site_manager_id) VALUES (?,?)",
+    [result.insertId, smRow.id]
+  );
   res.status(201).json(
     await queryOne(
-      `SELECT v.*, c.name AS client_name FROM vehicles v JOIN clients c ON c.id = v.client_id WHERE v.id = ?`,
+      `SELECT v.*, c.name AS client_name,
+         (SELECT COUNT(*) FROM vehicle_documents vd WHERE vd.vehicle_id = v.id AND vd.is_current = 1) AS doc_count
+       FROM vehicles v JOIN clients c ON c.id = v.client_id WHERE v.id = ?`,
       [result.insertId]
     )
   );
@@ -639,56 +652,69 @@ sm.get("/:id/documents", async (req, res) => {
   res.json(await listDocs(req.params.id, { history }));
 });
 
-sm.post("/:id/documents", uploadDoc.single("file"), async (req, res) => {
-  const smRow = await queryOne("SELECT id FROM site_managers WHERE user_id = ?", [req.user.id]);
-  if (!smRow) return res.status(400).json({ error: "Site manager profile missing" });
-  const access = await smCanAccessVehicle(smRow.id, req.params.id);
-  if (access.error) return res.status(access.status).json({ error: access.error });
-  const existing = access.vehicle;
-  if (!["draft", "rejected", "pending_review", "approved"].includes(existing.approval_status)) {
-    return res.status(400).json({ error: "Cannot upload documents in the current vehicle status" });
-  }
-  if (!req.file) return res.status(400).json({ error: "file required" });
-  const docType = String(req.body?.doc_type || "").toUpperCase();
-  if (!isValidDocType(docType)) {
-    return res.status(400).json({ error: `doc_type must be one of: ${VEHICLE_DOC_TYPES.join(", ")}` });
-  }
-  const expiry = req.body?.expiry_date ? String(req.body.expiry_date).slice(0, 10) : null;
-  if (expiry) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(expiry)) {
-      return res.status(400).json({ error: "Invalid expiry_date" });
+sm.post("/:id/documents", (req, res, next) => {
+  uploadDoc.single("file")(req, res, (err) => {
+    if (err) {
+      console.error("[sm/documents] multer error:", err.message);
+      return res.status(400).json({ error: err.message || "File upload failed" });
     }
-    const today = new Date();
-    const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-    if (expiry <= todayIso) {
-      return res.status(400).json({ error: "Document expiry must be after today" });
+    next();
+  });
+}, async (req, res) => {
+  try {
+    const smRow = await queryOne("SELECT id FROM site_managers WHERE user_id = ?", [req.user.id]);
+    if (!smRow) return res.status(400).json({ error: "Site manager profile missing" });
+    const access = await smCanAccessVehicle(smRow.id, req.params.id);
+    if (access.error) return res.status(access.status).json({ error: access.error });
+    const existing = access.vehicle;
+    if (!["draft", "rejected", "pending_review", "approved"].includes(existing.approval_status)) {
+      return res.status(400).json({ error: "Cannot upload documents in the current vehicle status" });
     }
-  }
-  const filePath = `/uploads/vehicles/${req.file.filename}`;
+    if (!req.file) return res.status(400).json({ error: "file required" });
+    const docType = String(req.body?.doc_type || "").toUpperCase();
+    if (!isValidDocType(docType)) {
+      return res.status(400).json({ error: `doc_type must be one of: ${VEHICLE_DOC_TYPES.join(", ")}` });
+    }
+    const expiry = req.body?.expiry_date ? String(req.body.expiry_date).slice(0, 10) : null;
+    if (expiry) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(expiry)) {
+        return res.status(400).json({ error: "Invalid expiry_date" });
+      }
+      const today = new Date();
+      const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+      if (expiry <= todayIso) {
+        return res.status(400).json({ error: "Document expiry must be after today" });
+      }
+    }
+    const filePath = `/uploads/vehicles/${req.file.filename}`;
 
     // Keep history: mark previous current docs of this type as superseded (do not delete files)
-  await execute(
-    `UPDATE vehicle_documents SET is_current = 0, superseded_at = NOW()
-     WHERE vehicle_id = ? AND doc_type = ? AND is_current = 1`,
-    [existing.id, docType]
-  );
+    await execute(
+      `UPDATE vehicle_documents SET is_current = 0, superseded_at = NOW()
+       WHERE vehicle_id = ? AND doc_type = ? AND is_current = 1`,
+      [existing.id, docType]
+    );
 
-  const result = await execute(
-    `INSERT INTO vehicle_documents
-      (vehicle_id, doc_type, file_path, original_filename, expiry_date, status, is_current, uploaded_by_user_id)
-     VALUES (?,?,?,?,?,'pending',1,?)`,
-    [existing.id, docType, filePath, req.file.originalname || req.file.filename, expiry, req.user.id]
-  );
+    const result = await execute(
+      `INSERT INTO vehicle_documents
+        (vehicle_id, doc_type, file_path, original_filename, expiry_date, status, is_current, uploaded_by_user_id)
+       VALUES (?,?,?,?,?,'pending',1,?)`,
+      [existing.id, docType, filePath, req.file.originalname || req.file.filename, expiry, req.user.id]
+    );
 
-  const vehicleDateCol = DOC_TYPE_VEHICLE_DATE[docType];
-  if (vehicleDateCol && expiry) {
-    await execute(`UPDATE vehicles SET ${vehicleDateCol} = ? WHERE id = ?`, [expiry, existing.id]);
+    const vehicleDateCol = DOC_TYPE_VEHICLE_DATE[docType];
+    if (vehicleDateCol && expiry) {
+      await execute(`UPDATE vehicles SET ${vehicleDateCol} = ? WHERE id = ?`, [expiry, existing.id]);
+    }
+
+    if (existing.approval_status === "rejected") {
+      await execute("UPDATE vehicles SET approval_status='draft', rejection_note=NULL WHERE id=?", [existing.id]);
+    }
+    res.status(201).json(await queryOne("SELECT * FROM vehicle_documents WHERE id = ?", [result.insertId]));
+  } catch (e) {
+    console.error("[sm/documents] save failed:", e.message);
+    return res.status(500).json({ error: e.message || "Document save failed" });
   }
-
-  if (existing.approval_status === "rejected") {
-    await execute("UPDATE vehicles SET approval_status='draft', rejection_note=NULL WHERE id=?", [existing.id]);
-  }
-  res.status(201).json(await queryOne("SELECT * FROM vehicle_documents WHERE id = ?", [result.insertId]));
 });
 
 /** Update document expiry after file is already uploaded. */
@@ -767,7 +793,7 @@ sm.post("/:id/submit", async (req, res) => {
     return res.status(400).json({ error: "Vehicle is already submitted or approved" });
   }
   const docs = await query(
-    "SELECT id, doc_type, expiry_date FROM vehicle_documents WHERE vehicle_id = ?",
+    "SELECT id, doc_type, expiry_date FROM vehicle_documents WHERE vehicle_id = ? AND is_current = 1",
     [existing.id]
   );
   if (!docs.length) {
