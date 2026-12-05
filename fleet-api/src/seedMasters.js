@@ -11,7 +11,28 @@ import { query, pool } from "./db.js";
 import { ensureDefaultVehicleTypes } from "./routes/vehicleTypes.js";
 import { ensureDefaultGpsVendors } from "./routes/gpsVendors.js";
 
+async function assertTables() {
+  const need = ["vehicle_types", "gps_vendors"];
+  for (const table of need) {
+    const rows = await query(
+      `SELECT COUNT(*) AS c FROM information_schema.TABLES
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`,
+      [table]
+    );
+    if (!Number(rows[0]?.c || 0)) {
+      throw new Error(
+        `Table '${table}' is missing. Apply schema first:\n` +
+          `  cd /opt/btt/BTT-WORK\n` +
+          `  mysql -ubtt -p -h 127.0.0.1 btt_fleet < fleet-db/schema.sql\n` +
+          `  npm --prefix fleet-api run ensure:admin\n` +
+          `  npm --prefix fleet-api run seed:masters`
+      );
+    }
+  }
+}
+
 async function main() {
+  await assertTables();
   await ensureDefaultVehicleTypes();
   await ensureDefaultGpsVendors();
 
