@@ -1,0 +1,901 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import api, { mediaUrl } from "../../api";
+import DocUploadCard from "../../components/DocUploadCard";
+import ListToolbar from "../../components/ListToolbar";
+import ResizableSplit from "../../components/ResizableSplit";
+import DocumentPreviewPanel from "../../components/DocumentPreviewPanel";
+import { RcBookUploadField } from "../../components/RcBookPanel";
+import VehicleInfoFields from "../../components/VehicleInfoFields";
+import {
+  COMPLIANCE_UPLOAD_SPECS,
+  detailsPayload,
+  emptyVehicleDetails,
+} from "../../constants/vehicleFields";
+import { useLayoutChrome } from "../../layoutChrome";
+import { downloadExcel, excelStamp } from "../../utils/exportExcel";
+import { isExpiryAfterToday } from "../../utils/dateRules";
+import {
+  fitnessUploadRequired,
+  formatRegInput,
+  isSlaExceeded,
+  normalizeVehicleRegistration,
+  pucUploadRequired,
+} from "../../utils/vehicleReg";
+import {
+  APPROVAL_STATUS_LABEL,
+  OPTIONAL_DOC_SECTIONS,
+  PRIMARY_DOC_SECTIONS,
+  VEHICLE_DOC_SECTIONS,
+} from "../../constants/vehicleDocs";
+
+const STATUS_BADGE = {
+  draft: "bg-slate-100 text-slate-800",
+  pending_review: "bg-amber-100 text-amber-950",
+  approved: "bg-green-100 text-green-900",
+  rejected: "bg-red-100 text-red-900",
+};
+
+const emptyForm = () => ({
+  registration_number: "",
+  vehicle_type_id: "",
+  ...emptyVehicleDetails(),
+});
+
+function dateStr(v) {
+  if (!v) return "";
+  return String(v).slice(0, 10);
+}
+
+/** Must live outside SmVehicles — defining it inside remounts inputs on every keystroke and steals focus. */
+function Field({ label, children }) {
+  return (
+    <label className="block">
+      <span className="text-sm font-semibold text-slate-700">{label}</span>
+      <div className="mt-1">{children}</div>
+    </label>
+  );
+}
+
+function matchesSearch(r, q) {
+  if (!q) return true;
+  const hay = [
+    r.registration_number,
+    r.vehicle_serial,
+    r.owner_name,
+    r.ownership,
+    r.engine_number,
+    r.chassis_number,
+    r.make_model,
+    r.vehicle_type_name,
+    r.approval_status,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  return hay.includes(q);
+}
+
+export default function SmVehicles() {
+  const { setSidebarCollapsed } = useLayoutChrome();
+  const [rows, setRows] = useState([]);
+  const [form, setForm] = useState(() => emptyForm());
+  const [docPreview, setDocPreview] = useState(null);
+  const [showAdd, setShowAdd] = useState(false);
+  const [selectedId, setSelectedId] = useState(null);
+  const [docs, setDocs] = useState([]);
+  const [docHistory, setDocHistory] = useState([]);
+  const [expiryByType, setExpiryByType] = useState({});
+  const [uploadingType, setUploadingType] = useState(null);
+  const [docStep, setDocStep] = useState(0);
+  const [includeOptional, setIncludeOptional] = useState(false);
+  const [vehicleTypes, setVehicleTypes] = useState([]);
+  const [gpsVendors, setGpsVendors] = useState([]);
+  const [search, setSearch] = useState("");
+  const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [reactivateOffer, setReactivateOffer] = useState(null);
+  // Survives any accidental form-state File wipes until save completes.
+  const pendingFilesRef = useRef({});
+
+  const selected = rows.find((r) => Number(r.id) === Number(selectedId));
+  const regForProof = selected?.registered_date || selected?.registration_date || "";
+  const requiredDocSections = useMemo(() => {
+    return PRIMARY_DOC_SECTIONS.filter((s) => {
+      if (s.type === "FC" && regForProof && !fitnessUploadRequired(regForProof)) return false;
+      if (s.type === "PUC" && regForProof && !pucUploadRequired(regForProof)) return false;
+      return true;
+    });
+  }, [regForProof]);
+
+  const activeSections = useMemo(
+    () => (includeOptional ? [...requiredDocSections, ...OPTIONAL_DOC_SECTIONS] : requiredDocSections),
+    [includeOptional, requiredDocSections]
+  );
+
+  async function load() {
+    const { data } = await api.get("/sm/vehicles/mine");
+    setRows(data);
+  }
+  async function loadDocs(id) {
+    if (!id) {
+      setDocs([]);
+      setDocHistory([]);
+      return;
+    }
+    const [cur, hist] = await Promise.all([
+      api.get(`/sm/vehicles/${id}/documents`),
+      api.get(`/sm/vehicles/${id}/documents`, { params: { history: 1 } }),
+    ]);
+    setDocs(cur.data);
+    setDocHistory(hist.data);
+  }
+
+  useEffect(() => {
+    load().catch(console.error);
+    Promise.all([api.get("/vehicle-types"), api.get("/gps-vendors")])
+      .then(([vt, gv]) => {
+        setVehicleTypes(vt.data);
+        setGpsVendors(gv.data);
+      })
+      .catch(console.error);
+  }, []);
+
+  useEffect(() => {
+    loadDocs(selectedId).catch(console.error);
+    setDocStep(0);
+    setIncludeOptional(false);
+  }, [selectedId]);
+
+  const canEditDocs =
+    selected && ["draft", "rejected", "pending_review"].includes(selected.approval_status);
+
+  useEffect(() => {
+    if (!selected) {
+      setExpiryByType({});
+      return;
+    }
+    const next = {};
+    for (const s of VEHICLE_DOC_SECTIONS) {
+      if (!s.needsExpiry) continue;
+      const fromDoc = docs.find((d) => d.doc_type === s.type);
+      const fromVehicle = s.vehicleDateField ? selected[s.vehicleDateField] : null;
+      next[s.type] = dateStr(fromDoc?.expiry_date || fromVehicle || "");
+    }
+    setExpiryByType(next);
+  }, [selectedId, selected?.id, docs]);
+
+  const docsByType = useMemo(() => {
+    const map = {};
+    for (const d of docs) {
+      if (!map[d.doc_type]) map[d.doc_type] = d;
+    }
+    return map;
+  }, [docs]);
+
+  const q = search.trim().toLowerCase();
+  const approvedRows = useMemo(
+    () => rows.filter((r) => r.approval_status === "approved" && matchesSearch(r, q)),
+    [rows, q]
+  );
+  const attentionRows = useMemo(
+    () =>
+      rows.filter(
+        (r) =>
+          ["draft", "pending_review", "rejected"].includes(r.approval_status) && matchesSearch(r, q)
+      ),
+    [rows, q]
+  );
+
+  function exportApproved() {
+    downloadExcel({
+      filename: `my-approved-vehicles-${excelStamp()}.xlsx`,
+      sheetName: "ApprovedVehicles",
+      rows: approvedRows,
+      columns: [
+        { header: "Registration", value: (r) => r.registration_number || "" },
+        { header: "Serial", value: (r) => r.vehicle_serial || "" },
+        { header: "Type", value: (r) => r.vehicle_type_name || r.make_model || "" },
+        { header: "Owner", value: (r) => r.owner_name || "" },
+        { header: "Owner phone", value: (r) => r.owner_phone || "" },
+        { header: "Status", value: (r) => APPROVAL_STATUS_LABEL[r.approval_status] || r.approval_status },
+        { header: "Documents", value: (r) => r.doc_count ?? 0 },
+      ],
+    });
+  }
+
+  const uploadedPrimary = requiredDocSections.filter((s) => docsByType[s.type]).length;
+  const currentSection = activeSections[Math.min(docStep, Math.max(activeSections.length - 1, 0))];
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const idx = activeSections.findIndex(
+      (s) => !docsByType[s.type] || docsByType[s.type]?.status === "rejected"
+    );
+    setDocStep(idx >= 0 ? idx : 0);
+  }, [selectedId, docs, activeSections, docsByType]);
+
+  function resetAddForm() {
+    setForm(emptyForm());
+    setDocPreview(null);
+    setShowAdd(false);
+    setReactivateOffer(null);
+    setSidebarCollapsed(false);
+  }
+
+  useEffect(() => {
+    setSidebarCollapsed(showAdd);
+    return () => setSidebarCollapsed(false);
+  }, [showAdd, setSidebarCollapsed]);
+
+  function rememberFile(docType, file) {
+    if (!docType) return;
+    if (file instanceof File) pendingFilesRef.current[docType] = file;
+    else if (file == null) delete pendingFilesRef.current[docType];
+  }
+
+  function syncPendingFilesFromForm(sourceForm) {
+    if (!sourceForm || typeof sourceForm !== "object") return;
+    if (Object.prototype.hasOwnProperty.call(sourceForm, "rc_file")) {
+      rememberFile("RC", sourceForm.rc_file);
+    }
+    for (const spec of COMPLIANCE_UPLOAD_SPECS) {
+      if (Object.prototype.hasOwnProperty.call(sourceForm, spec.fileKey)) {
+        rememberFile(spec.docType, sourceForm[spec.fileKey]);
+      }
+    }
+  }
+
+  /** Drop-in setForm that remembers File objects outside React state. */
+  function setFormAndRemember(next) {
+    setForm((prev) => {
+      const resolved = typeof next === "function" ? next(prev) : next;
+      syncPendingFilesFromForm(resolved);
+      return resolved;
+    });
+  }
+
+  async function uploadDocsForVehicle(vehicleId, sourceForm) {
+    syncPendingFilesFromForm(sourceForm);
+    const bag = pendingFilesRef.current;
+    const uploads = [];
+    if (bag.RC instanceof File || sourceForm.rc_file instanceof File) {
+      uploads.push({
+        file: bag.RC || sourceForm.rc_file,
+        docType: "RC",
+        expiry: "",
+      });
+    }
+    for (const spec of COMPLIANCE_UPLOAD_SPECS) {
+      const file = bag[spec.docType] || sourceForm[spec.fileKey];
+      if (!(file instanceof File)) continue;
+      uploads.push({
+        file,
+        docType: spec.docType,
+        expiry: sourceForm[spec.expiryKey] || "",
+      });
+    }
+    const ok = [];
+    const failed = [];
+    for (const u of uploads) {
+      const fd = new FormData();
+      fd.append("file", u.file, u.file.name || `${u.docType}.bin`);
+      fd.append("doc_type", u.docType);
+      if (u.expiry && isExpiryAfterToday(u.expiry)) fd.append("expiry_date", u.expiry);
+      try {
+        // Do NOT set Content-Type manually — browser must include multipart boundary.
+        await api.post(`/sm/vehicles/${vehicleId}/documents`, fd);
+        ok.push(u.docType);
+        delete pendingFilesRef.current[u.docType];
+      } catch (uploadEx) {
+        const detail = uploadEx.response?.data?.error || uploadEx.message || "upload failed";
+        failed.push(`${u.docType}: ${detail}`);
+        console.error(`[sm/vehicles] ${u.docType} auto-upload failed`, uploadEx);
+      }
+    }
+    return { attempted: uploads.length, ok, failed };
+  }
+
+  async function create(e) {
+    e.preventDefault();
+    setErr("");
+    setMsg("");
+    setReactivateOffer(null);
+    setSaving(true);
+    // Snapshot files before any state clears.
+    syncPendingFilesFromForm(form);
+    try {
+      const reg = normalizeVehicleRegistration(form.registration_number);
+      if (!reg) {
+        setErr("Enter vehicle number in CAPS without hyphen, e.g. KA01MM1234");
+        return;
+      }
+      const { data } = await api.post("/sm/vehicles", {
+        registration_number: reg,
+        vehicle_type_id: form.vehicle_type_id === "" ? null : Number(form.vehicle_type_id),
+        ...detailsPayload(form),
+      });
+      let uploadSummary = { attempted: 0, ok: [], failed: [] };
+      if (data?.id) {
+        uploadSummary = await uploadDocsForVehicle(data.id, form);
+      }
+
+      const parts = [`Vehicle ${data.registration_number} saved as draft.`];
+      if (uploadSummary.attempted === 0) {
+        parts.push(
+          "No files were attached on the form — open Upload docs below to add RC and compliance files."
+        );
+      } else if (uploadSummary.failed.length === 0) {
+        parts.push(`Uploaded ${uploadSummary.ok.length} document(s): ${uploadSummary.ok.join(", ")}.`);
+      } else {
+        parts.push(
+          `Uploaded ${uploadSummary.ok.length}/${uploadSummary.attempted}. Failed: ${uploadSummary.failed.join("; ")}. Re-upload the failed ones below.`
+        );
+      }
+
+      if (!uploadSummary.failed.length) pendingFilesRef.current = {};
+      setForm(emptyForm());
+      setDocPreview(null);
+      setShowAdd(false);
+      setSidebarCollapsed(false);
+      setSelectedId(data.id);
+      setDocStep(0);
+      await load();
+      if (data?.id) await loadDocs(data.id);
+
+      if (uploadSummary.failed.length) {
+        setErr(parts.join(" "));
+        setMsg("");
+      } else {
+        setMsg(parts.join(" "));
+        setErr("");
+      }
+      window.setTimeout(() => {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }, 50);
+    } catch (ex) {
+      const data = ex.response?.data;
+      if (data?.can_reactivate && data?.inactive_vehicle_id) {
+        setReactivateOffer(data);
+        setErr(data.error || "Inactive vehicle found — you can re-register it.");
+        return;
+      }
+      setErr(data?.error || ex.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function confirmReactivate(restoreValid) {
+    if (!reactivateOffer?.inactive_vehicle_id) return;
+    setErr("");
+    setMsg("");
+    try {
+      const { data } = await api.post(`/sm/vehicles/${reactivateOffer.inactive_vehicle_id}/reactivate`, {
+        ...detailsPayload(form),
+        vehicle_type_id: form.vehicle_type_id === "" ? null : Number(form.vehicle_type_id),
+        restore_valid_docs: Boolean(restoreValid),
+        restore_doc_ids: restoreValid
+          ? (reactivateOffer.reusable_documents || []).map((d) => d.id)
+          : [],
+      });
+      setMsg(data.message || `Vehicle ${data.registration_number} re-activated for review.`);
+      setReactivateOffer(null);
+      setForm(emptyForm());
+      setShowAdd(false);
+      setSidebarCollapsed(false);
+      setSelectedId(data.id);
+      setDocStep(0);
+      await load();
+      await loadDocs(data.id);
+    } catch (ex) {
+      setErr(ex.response?.data?.error || ex.message);
+    }
+  }
+
+  async function uploadForType(section, file) {
+    if (!selectedId) return setErr("Select or create a vehicle first");
+    setErr("");
+    setMsg("");
+    setUploadingType(section.type);
+    const fd = new FormData();
+    fd.append("file", file, file.name || `${section.type}.bin`);
+    fd.append("doc_type", section.type);
+    const exp = expiryByType[section.type];
+    if (exp && isExpiryAfterToday(exp)) fd.append("expiry_date", exp);
+    try {
+      // Do NOT set Content-Type manually — browser must include multipart boundary.
+      await api.post(`/sm/vehicles/${selectedId}/documents`, fd);
+      rememberFile(section.type, null);
+      setMsg(`${section.title} uploaded. Set expiry from the preview if required.`);
+      await loadDocs(selectedId);
+      await load();
+    } catch (ex) {
+      setErr(ex.response?.data?.error || ex.message);
+    } finally {
+      setUploadingType(null);
+    }
+  }
+
+  async function saveDocExpiry(sectionType, expiry) {
+    if (!selectedId) return;
+    const doc = docsByType[sectionType];
+    if (!doc?.id) {
+      setExpiryByType((prev) => ({ ...prev, [sectionType]: expiry }));
+      return;
+    }
+    if (!expiry) {
+      setExpiryByType((prev) => ({ ...prev, [sectionType]: "" }));
+      return;
+    }
+    if (!isExpiryAfterToday(expiry)) {
+      setErr(`${sectionType} expiry must be after today.`);
+      return;
+    }
+    setErr("");
+    setExpiryByType((prev) => ({ ...prev, [sectionType]: expiry }));
+    try {
+      await api.patch(`/sm/vehicles/${selectedId}/documents/${doc.id}`, { expiry_date: expiry });
+      setMsg(`${sectionType} expiry saved.`);
+      await loadDocs(selectedId);
+      await load();
+    } catch (ex) {
+      setErr(ex.response?.data?.error || ex.message);
+    }
+  }
+
+  async function removeDoc(doc) {
+    if (!selectedId || !doc) return;
+    if (!window.confirm(`Remove this file? You can upload again.`)) return;
+    setErr("");
+    setMsg("");
+    try {
+      await api.delete(`/sm/vehicles/${selectedId}/documents/${doc.id}`);
+      setMsg("Document removed.");
+      await loadDocs(selectedId);
+      await load();
+    } catch (ex) {
+      setErr(ex.response?.data?.error || ex.message);
+    }
+  }
+
+  async function submitForApproval() {
+    if (!selectedId) return;
+    setErr("");
+    setMsg("");
+    try {
+      await api.post(`/sm/vehicles/${selectedId}/submit`);
+      setMsg("Sent to BTT admin. You cannot issue indents until admin approves.");
+      await load();
+    } catch (ex) {
+      setErr(ex.response?.data?.error || ex.message);
+    }
+  }
+
+  function toggleSelect(id) {
+    if (Number(selectedId) === Number(id)) {
+      setSelectedId(null);
+    } else {
+      setSelectedId(id);
+      setMsg("");
+      setErr("");
+      setDocStep(0);
+      setShowAdd(false);
+    }
+  }
+
+  function renderUploadPanel() {
+    if (!selected || !currentSection) return null;
+    return (
+      <div className="mt-3 space-y-3 border-t border-amber-200 pt-3">
+        <div className="space-y-2">
+          <h3 className="text-base font-bold text-btt-navy">
+            Upload documents — {selected.registration_number}
+          </h3>
+          {selected.approval_status === "rejected" && selected.rejection_note ? (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-900">
+              <div className="font-bold text-xs uppercase tracking-wide mb-1">Vehicle rejected by admin</div>
+              <div>{selected.rejection_note}</div>
+            </div>
+          ) : null}
+          {PRIMARY_DOC_SECTIONS.concat(OPTIONAL_DOC_SECTIONS)
+            .map((s) => docsByType[s.type])
+            .filter((d) => d && d.status === "rejected").length > 0 ? (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 space-y-2">
+              <div className="font-bold text-xs uppercase tracking-wide text-red-900">
+                Documents rejected — fix and re-upload
+              </div>
+              <ul className="space-y-2">
+                {PRIMARY_DOC_SECTIONS.concat(OPTIONAL_DOC_SECTIONS).map((s) => {
+                  const d = docsByType[s.type];
+                  if (!d || d.status !== "rejected") return null;
+                  return (
+                    <li key={s.type} className="text-sm text-red-900 bg-white/70 border border-red-100 rounded-lg p-2">
+                      <div className="font-semibold">{s.title}</div>
+                      <div className="mt-0.5">
+                        {d.rejection_note ? (
+                          <>
+                            <span className="text-xs font-bold uppercase text-red-800">Reason: </span>
+                            {d.rejection_note}
+                          </>
+                        ) : (
+                          <span className="text-slate-700">No reason given — please re-upload a clearer file.</span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="mt-1 text-xs font-semibold text-btt-accent underline"
+                        onClick={() => {
+                          const idx = activeSections.findIndex((x) => x.type === s.type);
+                          if (idx >= 0) setDocStep(idx);
+                          else if (s.optional) {
+                            setIncludeOptional(true);
+                            setDocStep(PRIMARY_DOC_SECTIONS.length);
+                          }
+                        }}
+                      >
+                        Open this document
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : null}
+          <p className="text-sm text-slate-600">
+            Document {docStep + 1} of {activeSections.length}. Finish one, then tap Next.
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {activeSections.map((s, i) => {
+              const done = Boolean(docsByType[s.type]) && docsByType[s.type]?.status !== "rejected";
+              return (
+                <button
+                  key={s.type}
+                  type="button"
+                  onClick={() => setDocStep(i)}
+                  className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                    i === docStep
+                      ? "bg-btt-navy text-white border-btt-navy"
+                      : done
+                        ? "bg-green-100 text-green-800 border-green-300"
+                        : "bg-white text-slate-600 border-slate-200"
+                  }`}
+                >
+                  {done ? "✓ " : `${i + 1}. `}
+                  {s.title}
+                  {s.optional ? " (optional)" : ""}
+                </button>
+              );
+            })}
+          </div>
+          <div className="text-sm font-semibold text-slate-700">
+            Required docs: {uploadedPrimary}/{requiredDocSections.length}
+            {regForProof && !fitnessUploadRequired(regForProof) ? (
+              <span className="ml-2 font-normal text-slate-500">· RC covers FC</span>
+            ) : null}
+            {regForProof && !pucUploadRequired(regForProof) ? (
+              <span className="ml-2 font-normal text-slate-500">· RC covers PUC</span>
+            ) : null}
+          </div>
+        </div>
+
+        <DocUploadCard
+          section={currentSection}
+          index={docStep + 1}
+          doc={docsByType[currentSection.type]}
+          expiryValue={expiryByType[currentSection.type] || ""}
+          onExpiryChange={(v) => saveDocExpiry(currentSection.type, v)}
+          onUpload={(file) => uploadForType(currentSection, file)}
+          onRemove={removeDoc}
+          canEdit={Boolean(canEditDocs) || selected?.approval_status === "approved"}
+          busy={uploadingType === currentSection.type}
+        />
+
+        {docHistory.filter((d) => d.doc_type === currentSection.type && !Number(d.is_current)).length > 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <div className="text-xs font-bold uppercase text-slate-600 mb-2">
+              Previous {currentSection.title} files
+            </div>
+            <ul className="space-y-1 text-sm">
+              {docHistory
+                .filter((d) => d.doc_type === currentSection.type && !Number(d.is_current))
+                .map((d) => (
+                  <li key={d.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="truncate text-slate-700">
+                      {d.original_filename}
+                      {d.expiry_date ? ` · exp ${String(d.expiry_date).slice(0, 10)}` : ""}
+                    </span>
+                    <a
+                      href={mediaUrl(d.file_path)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs font-semibold text-btt-accent underline shrink-0"
+                    >
+                      Open old file
+                    </a>
+                  </li>
+                ))}
+            </ul>
+          </div>
+        ) : null}
+
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={docStep <= 0}
+            className="flex-1 py-3 rounded-xl border-2 border-slate-300 font-bold disabled:opacity-40 bg-white"
+            onClick={() => setDocStep((s) => Math.max(0, s - 1))}
+          >
+            Back
+          </button>
+          <button
+            type="button"
+            disabled={docStep >= activeSections.length - 1}
+            className="flex-1 py-3 rounded-xl bg-btt-navy text-white font-bold disabled:opacity-40"
+            onClick={() => setDocStep((s) => Math.min(activeSections.length - 1, s + 1))}
+          >
+            Next
+          </button>
+        </div>
+
+        {!includeOptional && (
+          <button
+            type="button"
+            className="w-full py-2 text-sm font-semibold text-btt-accent"
+            onClick={() => {
+              setIncludeOptional(true);
+              setDocStep(PRIMARY_DOC_SECTIONS.length);
+            }}
+          >
+            + Add optional Other document
+          </button>
+        )}
+
+        {["draft", "rejected"].includes(selected.approval_status) && (
+          <button
+            type="button"
+            onClick={submitForApproval}
+            disabled={uploadedPrimary < 1}
+            className="w-full bg-btt-accent text-white rounded-xl py-3.5 text-base font-bold disabled:opacity-40"
+          >
+            Send to admin for approval
+          </button>
+        )}
+        {selected.approval_status === "pending_review" && (
+          <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3">
+            Waiting for admin approval.
+          </p>
+        )}
+        {selected.approval_status === "approved" && (
+          <p className="text-sm text-green-900 bg-green-50 border border-green-200 rounded-xl p-3">
+            Approved — ready for issue indent.
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  function renderVehicleRow(r) {
+    const isOpen = Number(selectedId) === Number(r.id);
+    const needsDocs = ["draft", "rejected", "pending_review"].includes(r.approval_status);
+    return (
+      <li key={r.id} className={`p-3 ${isOpen ? "bg-amber-50/80" : isSlaExceeded(r) ? "bg-orange-50" : ""}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="font-bold text-btt-navy font-mono">{r.registration_number}</div>
+            {r.vehicle_serial ? (
+              <div className="text-xs font-mono text-slate-600">Serial {r.vehicle_serial}</div>
+            ) : null}
+            {isSlaExceeded(r) ? (
+              <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-orange-600 text-white">
+                Over SLA age
+              </span>
+            ) : null}
+            <span
+              className={`inline-block mt-1 px-2 py-0.5 rounded text-xs font-semibold ${STATUS_BADGE[r.approval_status]}`}
+            >
+              {APPROVAL_STATUS_LABEL[r.approval_status] || r.approval_status}
+            </span>
+            <div className="text-xs text-slate-500 mt-1">
+              {r.make_model || r.vehicle_type_name || "—"} · {r.doc_count || 0} doc(s)
+              {r.owner_name ? ` · ${r.owner_name}` : ""}
+            </div>
+          </div>
+          {needsDocs ? (
+            <button
+              type="button"
+              className={`px-3 py-2 rounded-xl font-semibold text-sm ${
+                isOpen ? "bg-slate-700 text-white" : "bg-btt-accent text-white"
+              }`}
+              onClick={() => toggleSelect(r.id)}
+            >
+              {isOpen ? "Hide uploads" : "Upload docs"}
+            </button>
+          ) : null}
+        </div>
+        {isOpen ? renderUploadPanel() : null}
+      </li>
+    );
+  }
+
+  return (
+    <div className="space-y-4 w-full min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl font-bold text-btt-navy">Vehicles</h1>
+          <p className="text-sm text-slate-600 mt-1">
+            Approved vehicles for your site are listed below. Use <strong>Add vehicle</strong> to submit a
+            new one for admin review.
+          </p>
+        </div>
+        <button
+          type="button"
+          className={`shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold self-start ${
+            showAdd ? "border border-slate-300 bg-white text-slate-700" : "bg-btt-navy text-white"
+          }`}
+          onClick={() => {
+            setShowAdd((v) => {
+              const next = !v;
+              if (!next) {
+                pendingFilesRef.current = {};
+                setForm(emptyForm());
+                setDocPreview(null);
+              } else {
+                pendingFilesRef.current = {};
+                setDocPreview(null);
+              }
+              return next;
+            });
+            setErr("");
+            setMsg("");
+            if (showAdd) {
+              pendingFilesRef.current = {};
+              setForm(emptyForm());
+            } else setSelectedId(null);
+          }}
+          aria-expanded={showAdd}
+        >
+          {showAdd ? "Hide add form" : "Add vehicle"}
+        </button>
+      </div>
+
+      {err && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-800">{err}</div>}
+      {msg && <div className="p-3 rounded-xl bg-green-50 border border-green-200 text-sm text-green-800">{msg}</div>}
+
+      {showAdd && (
+        <ResizableSplit
+          initialLeftPercent={40}
+          left={
+            <form
+              onSubmit={create}
+              className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4 shadow-sm min-w-0 w-full h-full"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <h2 className="text-lg font-bold text-btt-navy">New vehicle</h2>
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-btt-navy underline"
+                  onClick={() => setSidebarCollapsed((v) => !v)}
+                >
+                  Toggle left menu
+                </button>
+              </div>
+              <p className="text-sm text-slate-600">
+                Step 1: vehicle details. After save, upload documents and expiry dates. Menu is collapsed to
+                give more room for the RC preview — expand anytime.
+              </p>
+              <RcBookUploadField value={form} onChange={setFormAndRemember} onShowPreview={setDocPreview} />
+              <Field label="Vehicle number (Reg No) *">
+                <input
+                  className="w-full border-2 border-slate-200 rounded-xl px-3 py-3 text-base uppercase font-mono"
+                  placeholder="KA01MM1234"
+                  value={form.registration_number}
+                  onChange={(e) =>
+                    setFormAndRemember((prev) => ({
+                      ...prev,
+                      registration_number: formatRegInput(e.target.value),
+                    }))
+                  }
+                  required
+                />
+              </Field>
+              {reactivateOffer ? (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-sm text-amber-950">
+                  <div className="font-bold">Inactive vehicle found</div>
+                  <p>
+                    {reactivateOffer.inactive_vehicle?.registration_number} was inactive.
+                    {(reactivateOffer.reusable_documents || []).length
+                      ? ` ${reactivateOffer.reusable_documents.length} document(s) still have a valid expiry.`
+                      : " No reusable valid documents found."}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="px-3 py-2 rounded-lg bg-btt-navy text-white font-semibold"
+                      onClick={() => confirmReactivate(true)}
+                    >
+                      Re-register + fetch valid docs
+                    </button>
+                    <button
+                      type="button"
+                      className="px-3 py-2 rounded-lg border border-amber-400 bg-white font-semibold"
+                      onClick={() => confirmReactivate(false)}
+                    >
+                      Re-register without old docs
+                    </button>
+                  </div>
+                  <p className="text-xs">Re-registration always goes through admin review again.</p>
+                </div>
+              ) : null}
+              <VehicleInfoFields
+                value={form}
+                onChange={setFormAndRemember}
+                vehicleTypes={vehicleTypes}
+                gpsVendors={gpsVendors}
+                showStatus={false}
+                showComplianceDocs
+                onShowPreview={setDocPreview}
+              />
+              <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                Compliance documents uploaded here are saved with the vehicle. You can still add vehicle photo
+                or other papers in the document steps after save.
+              </p>
+              <div className="flex flex-wrap gap-2 justify-end">
+                <button
+                  type="button"
+                  className="px-4 py-2.5 rounded-xl border border-slate-300 font-medium"
+                  onClick={resetAddForm}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="bg-btt-navy text-white rounded-xl py-2.5 px-4 font-semibold disabled:opacity-60"
+                >
+                  {saving ? "Saving…" : "Save & upload documents"}
+                </button>
+              </div>
+            </form>
+          }
+          right={<DocumentPreviewPanel preview={docPreview} />}
+        />
+      )}
+
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+        <ListToolbar
+          title="Approved vehicles"
+          count={approvedRows.length}
+          totalCount={rows.filter((r) => r.approval_status === "approved").length}
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search registration, serial, owner, type…"
+          onExport={exportApproved}
+          exportDisabled={!approvedRows.length}
+        />
+        <ul className="divide-y">
+          {approvedRows.map(renderVehicleRow)}
+          {!approvedRows.length && (
+            <li className="p-4 text-slate-500 text-sm">
+              {rows.some((r) => r.approval_status === "approved")
+                ? "No approved vehicles match your search."
+                : "No approved vehicles yet. Click Add vehicle to submit one."}
+            </li>
+          )}
+        </ul>
+      </div>
+
+      {attentionRows.length > 0 && (
+        <div className="bg-white rounded-2xl border border-amber-200 overflow-hidden shadow-sm">
+          <div className="p-3 border-b bg-amber-50">
+            <div className="font-bold text-amber-950">Needs attention ({attentionRows.length})</div>
+            <p className="text-xs text-amber-900/80 mt-0.5">
+              Draft, pending review, or rejected — upload documents and send for approval.
+            </p>
+          </div>
+          <ul className="divide-y">{attentionRows.map(renderVehicleRow)}</ul>
+        </div>
+      )}
+    </div>
+  );
+}
