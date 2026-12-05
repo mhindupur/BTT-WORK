@@ -9,7 +9,8 @@
     "seed": "node src/seed.js",
     "seed:masters": "node src/seedMasters.js",
     "reset:clean": "node src/resetDb.js",
-    "ensure:admin": "node src/ensureAdmin.js"
+    "ensure:admin": "node src/ensureAdmin.js",
+    "lookup:user": "node src/lookupUser.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

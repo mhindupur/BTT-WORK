@@ -36,7 +36,16 @@ r.get("/", async (_req, res) => {
   );
   const out = [];
   for (const u of users) {
-    out.push(await loadAccountManager(u.id));
+    try {
+      const row = await loadAccountManager(u.id);
+      if (row) out.push(row);
+      else {
+        // Still return the user row if site join fails for any reason
+        out.push({ ...u, client_ids: [], sites: [] });
+      }
+    } catch (e) {
+      out.push({ ...u, client_ids: [], sites: [], _sites_error: e.message });
+    }
   }
   res.json(out);
 });
@@ -62,8 +71,31 @@ r.post("/", async (req, res) => {
   }
   const phoneNorm = normalizePhone10(phone);
   if (phoneNorm && phoneNorm.error) return res.status(400).json({ error: phoneNorm.error });
-  const exists = await queryOne("SELECT id FROM users WHERE email = ?", [email.trim().toLowerCase()]);
-  if (exists) return res.status(409).json({ error: "Email already in use" });
+  const loginEmail = email.trim().toLowerCase();
+  const exists = await queryOne(
+    "SELECT id, role, full_name, is_active FROM users WHERE email = ?",
+    [loginEmail]
+  );
+  if (exists) {
+    if (exists.role === "account_manager") {
+      return res.status(409).json({
+        error: `Account manager already exists for ${loginEmail} (id ${exists.id}${
+          exists.is_active ? "" : ", inactive"
+        }). Refresh the page. If the list stays empty, run: npm run lookup:user -- ${loginEmail}`,
+        existing_user_id: exists.id,
+        existing_role: exists.role,
+        is_active: exists.is_active,
+      });
+    }
+    return res.status(409).json({
+      error: `Email ${loginEmail} is already used by a ${exists.role} login (${
+        exists.full_name || "user"
+      }, id ${exists.id}). Logins share one email namespace — use a different email, or remove that user (npm run lookup:user -- ${loginEmail}).`,
+      existing_user_id: exists.id,
+      existing_role: exists.role,
+      is_active: exists.is_active,
+    });
+  }
 
   const ids = Array.isArray(client_ids)
     ? client_ids.map(Number).filter(Boolean)
@@ -80,7 +112,6 @@ r.post("/", async (req, res) => {
   }
 
   const hash = await bcrypt.hash(plain, 10);
-  const loginEmail = email.trim().toLowerCase();
   const ures = await execute(
     "INSERT INTO users (email, password_hash, role, full_name, phone, is_active) VALUES (?,?,?,?,?,1)",
     [loginEmail, hash, "account_manager", full_name, phoneNorm]

@@ -28,12 +28,15 @@ export default function AdminAccountManagers() {
 
   async function load() {
     const [am, cl] = await Promise.all([api.get("/account-managers"), api.get("/clients")]);
-    setRows(am.data);
-    setClients(cl.data);
+    setRows(Array.isArray(am.data) ? am.data.filter(Boolean) : []);
+    setClients(Array.isArray(cl.data) ? cl.data : []);
   }
 
   useEffect(() => {
-    load().catch(console.error);
+    load().catch((e) => {
+      console.error(e);
+      setErr(e.response?.data?.error || e.message || "Failed to load account managers");
+    });
   }, []);
 
   const filteredRows = useMemo(() => {
