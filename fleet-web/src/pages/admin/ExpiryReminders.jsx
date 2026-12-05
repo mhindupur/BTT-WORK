@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import api from "../../api";
 
 function dateStr(v) {
@@ -62,7 +63,7 @@ export default function AdminExpiryReminders() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-btt-navy">Document expiry reminders</h1>
+          <h1 className="text-2xl font-bold text-btt-navy">Notifications</h1>
           <p className="text-sm text-slate-600 mt-1 max-w-3xl">
             WhatsApp reminders for Driving license, RC, Insurance, PUC, Fitness, Tax, Permit and related
             documents — 1 month, 15 days, then daily in the last 7 days. Site manager is notified 1 day
@@ -125,17 +126,31 @@ export default function AdminExpiryReminders() {
                 </tr>
               </thead>
               <tbody>
-                {upcoming.map((r, i) => (
-                  <tr key={`${r.entity_type}-${r.entity_id}-${r.doc_type}-${i}`} className="border-t">
-                    <td className="p-2">
-                      <div className="font-medium">{r.entity_label}</div>
-                      <div className="text-[11px] uppercase text-slate-500">{r.entity_type}</div>
-                    </td>
-                    <td className="p-2">{r.doc_label}</td>
-                    <td className="p-2 whitespace-nowrap">{dateStr(r.expiry_date)}</td>
-                    <td className="p-2 tabular-nums">{r.days_before}</td>
-                  </tr>
-                ))}
+                {upcoming.map((r, i) => {
+                  const isVehicle = String(r.entity_type || "").toLowerCase() === "vehicle";
+                  const reg = String(r.entity_label || "").trim();
+                  return (
+                    <tr key={`${r.entity_type}-${r.entity_id}-${r.doc_type}-${i}`} className="border-t">
+                      <td className="p-2">
+                        {isVehicle && reg ? (
+                          <Link
+                            to={`/admin/vehicles?q=${encodeURIComponent(reg)}`}
+                            className="font-medium font-mono text-btt-navy hover:underline"
+                            title={`Open ${reg} in Vehicles`}
+                          >
+                            {reg}
+                          </Link>
+                        ) : (
+                          <div className="font-medium">{r.entity_label}</div>
+                        )}
+                        <div className="text-[11px] uppercase text-slate-500">{r.entity_type}</div>
+                      </td>
+                      <td className="p-2">{r.doc_label}</td>
+                      <td className="p-2 whitespace-nowrap">{dateStr(r.expiry_date)}</td>
+                      <td className="p-2 tabular-nums">{r.days_before}</td>
+                    </tr>
+                  );
+                })}
                 {!upcoming.length && (
                   <tr>
                     <td colSpan={4} className="p-4 text-slate-500">

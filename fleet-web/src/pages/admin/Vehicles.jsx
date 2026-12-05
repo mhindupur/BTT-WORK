@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import api from "../../api";
 import DonutChart from "../../components/DonutChart";
 import ListToolbar from "../../components/ListToolbar";
@@ -49,7 +50,11 @@ export default function AdminVehicles() {
   const [vehicleTypes, setVehicleTypes] = useState([]);
   const [gpsVendors, setGpsVendors] = useState([]);
   const [analytics, setAnalytics] = useState(null);
-  const [search, setSearch] = useState("");
+  const [searchParams] = useSearchParams();
+  const [search, setSearch] = useState(() => {
+    const q = searchParams.get("q") || searchParams.get("search") || searchParams.get("reg") || "";
+    return String(q).trim().toUpperCase();
+  });
   const [statusFilter, setStatusFilter] = useState("");
   const [siteFilter, setSiteFilter] = useState("");
   const [activeFilter, setActiveFilter] = useState("");
@@ -74,6 +79,13 @@ export default function AdminVehicles() {
   useEffect(() => {
     load().catch(console.error);
   }, []);
+
+  // Deep-link from Notifications (doc reminders): /admin/vehicles?q=KA05AR5341
+  useEffect(() => {
+    const q = searchParams.get("q") || searchParams.get("search") || searchParams.get("reg") || "";
+    const next = String(q).trim().toUpperCase();
+    if (next) setSearch(next);
+  }, [searchParams]);
 
   const formSm = useMemo(() => smForSite(clients, form.client_id), [clients, form.client_id]);
   const editSm = useMemo(

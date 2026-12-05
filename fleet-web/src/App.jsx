@@ -14,7 +14,7 @@ import AdminIndentSeries from "./pages/admin/IndentSeries";
 import AdminFuel from "./pages/admin/Fuel";
 import AdminPayments from "./pages/admin/Payments";
 import AdminVehicleApprovals from "./pages/admin/VehicleApprovals";
-import AdminNotifications from "./pages/admin/Notifications";
+// import AdminNotifications from "./pages/admin/Notifications"; // hidden — redirected to expiry-reminders
 import AdminVehicleTypes from "./pages/admin/VehicleTypes";
 import AdminGpsVendors from "./pages/admin/GpsVendors";
 import AdminDrivers from "./pages/admin/Drivers";
@@ -58,7 +58,8 @@ export default function App() {
         <Route path="gps-vendors" element={<AdminGpsVendors />} />
         <Route path="drivers" element={<AdminDrivers />} />
         <Route path="expiry-reminders" element={<AdminExpiryReminders />} />
-        <Route path="notifications" element={<AdminNotifications />} />
+        {/* Old inbox Notifications page hidden; menu "Notifications" opens doc reminders */}
+        <Route path="notifications" element={<Navigate to="/admin/expiry-reminders" replace />} />
         <Route path="vehicle-approvals" element={<AdminVehicleApprovals />} />
         <Route path="indents" element={<AdminIndents />} />
         <Route path="indent-series" element={<AdminIndentSeries />} />
