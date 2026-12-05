@@ -229,21 +229,32 @@ export default function AdminClients() {
         required
         title="Used as Site Manager login. Letters and numbers only, 8 to 10 characters."
       />
-      <select
-        className="border rounded-lg px-3 py-2 bg-white md:col-span-2"
-        value={value.account_manager_user_id}
-        onChange={(e) => setValue({ ...value, account_manager_user_id: e.target.value })}
-        required
-      >
-        <option value="">Account manager *</option>
-        {accountManagers
-          .filter((am) => am.is_active !== 0 && am.is_active !== false)
-          .map((am) => (
-            <option key={am.id} value={am.id}>
-              {am.full_name} — {am.email}
-            </option>
-          ))}
-      </select>
+      <div className="md:col-span-2 space-y-1">
+        <select
+          className="w-full border rounded-lg px-3 py-2 bg-white"
+          value={value.account_manager_user_id}
+          onChange={(e) => setValue({ ...value, account_manager_user_id: e.target.value })}
+          required
+        >
+          <option value="">Account manager *</option>
+          {accountManagers
+            .filter((am) => am.is_active !== 0 && am.is_active !== false)
+            .map((am) => (
+              <option key={am.id} value={am.id}>
+                {am.full_name} — {am.email}
+              </option>
+            ))}
+        </select>
+        {!accountManagers.filter((am) => am.is_active !== 0 && am.is_active !== false).length ? (
+          <p className="text-xs text-amber-900 bg-amber-50 border border-amber-100 rounded-lg px-2 py-1.5">
+            No account managers yet.{" "}
+            <a href="/admin/account-managers" className="font-semibold underline">
+              Create an Account Manager
+            </a>{" "}
+            first (you can skip site assignment), then return here to create the site.
+          </p>
+        ) : null}
+      </div>
       <input
         className="border rounded-lg px-3 py-2"
         placeholder="Site email"
@@ -379,9 +390,10 @@ export default function AdminClients() {
         <div>
           <h1 className="text-2xl font-bold text-btt-navy">Sites</h1>
           <p className="text-sm text-slate-600 mt-1">
-            Create a site with a required account manager and site manager. Site code (8–10 alphanumeric)
-            is the Site Manager login; credentials are emailed to the site manager. SLA defaults to max
-            vehicle age under 15 years. Sites can be set active/inactive.
+            <strong>Order:</strong> create an Account Manager first (sites optional), then create the site
+            here and select that AM. Site manager + account manager are required on the site. Site code
+            (8–10 alphanumeric) is the Site Manager login; credentials are emailed. SLA max vehicle age
+            defaults to under 15 years.
           </p>
         </div>
         <button

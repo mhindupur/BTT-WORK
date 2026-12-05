@@ -185,7 +185,8 @@ export default function AdminAccountManagers() {
     return (
       <div className="md:col-span-2 border rounded-lg p-3 max-h-56 overflow-y-auto space-y-2 bg-slate-50">
         <div className="text-xs font-semibold text-slate-600">
-          Assign sites — search and select. Site managers at these sites report under this account manager.
+          Assign sites (optional) — leave empty for first-time setup, then create the site and select this
+          account manager.
         </div>
         <input
           className="w-full border rounded-lg px-3 py-2 text-sm bg-white"
@@ -194,7 +195,13 @@ export default function AdminAccountManagers() {
           onChange={(e) => setSiteQuery(e.target.value)}
         />
         {!clients.length && (
-          <p className="text-xs text-slate-500">No sites yet — create a site first under Sites.</p>
+          <p className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-100 rounded-lg px-2 py-1.5">
+            No sites yet — that is OK. Create this account manager now, then go to{" "}
+            <a href="/admin/clients" className="font-semibold underline">
+              Sites
+            </a>{" "}
+            and select them when adding a site.
+          </p>
         )}
         {clients.length && !visible.length ? (
           <p className="text-xs text-slate-500">No sites match “{siteQuery}”.</p>
@@ -229,9 +236,10 @@ export default function AdminAccountManagers() {
         <div>
           <h1 className="text-2xl font-bold text-btt-navy">Account Managers</h1>
           <p className="text-sm text-slate-600 mt-1">
-            Create the <strong>account_manager</strong> role user and assign one or more sites. They get
-            view-only access: all assigned sites, switch into a site, see site managers &amp; vehicles, and
-            export Excel reports. Only admin can set or reset their password.
+            <strong>First-time setup:</strong> create the account manager here <em>without</em> sites, then
+            create the site under Sites and pick this AM. Site assignment is optional on create — you can
+            assign sites later. They get view-only access to assigned sites and Excel reports. Only admin
+            can set or reset their password.
           </p>
         </div>
         <button
