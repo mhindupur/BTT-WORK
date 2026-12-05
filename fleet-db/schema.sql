@@ -4,6 +4,7 @@
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
+-- Drop every table this schema creates (order does not matter with FK checks off)
 DROP TABLE IF EXISTS payment_line_queries;
 DROP TABLE IF EXISTS payment_lines;
 DROP TABLE IF EXISTS payment_batches;
@@ -16,9 +17,13 @@ DROP TABLE IF EXISTS password_reset_otps;
 DROP TABLE IF EXISTS admin_notifications;
 DROP TABLE IF EXISTS vehicle_documents;
 DROP TABLE IF EXISTS vehicle_site_managers;
+DROP TABLE IF EXISTS document_expiry_reminders;
+DROP TABLE IF EXISTS document_reminder_runs;
+DROP TABLE IF EXISTS drivers;
 DROP TABLE IF EXISTS vehicles;
 DROP TABLE IF EXISTS gps_vendors;
 DROP TABLE IF EXISTS vehicle_types;
+DROP TABLE IF EXISTS client_account_managers;
 DROP TABLE IF EXISTS site_managers;
 DROP TABLE IF EXISTS clients;
 DROP TABLE IF EXISTS users;
