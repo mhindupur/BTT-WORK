@@ -18,18 +18,16 @@ function parsePassengerCount(raw) {
   return Math.trunc(n);
 }
 
-/** Ensure known defaults exist (safe to call repeatedly). */
+/** Ensure known defaults exist (safe to call repeatedly). Uniqueness is name + passengers. */
 export async function ensureDefaultVehicleTypes() {
   for (const [name, code, pax, sort] of DEFAULT_TYPES) {
     await execute(
       `INSERT INTO vehicle_types (name, code, passenger_count, sort_order)
        SELECT ?, ?, ?, ? FROM DUAL
-       WHERE NOT EXISTS (SELECT 1 FROM vehicle_types WHERE name = ?)`,
-      [name, code, pax, sort, name]
-    );
-    await execute(
-      `UPDATE vehicle_types SET passenger_count = COALESCE(passenger_count, ?) WHERE name = ?`,
-      [pax, name]
+       WHERE NOT EXISTS (
+         SELECT 1 FROM vehicle_types WHERE name = ? AND passenger_count = ?
+       )`,
+      [name, code, pax, sort, name, pax]
     );
   }
 }
@@ -57,8 +55,15 @@ r.post("/", requireAuth, requireAdmin, async (req, res) => {
   if (passengerCount == null) {
     return res.status(400).json({ error: "passenger_count required (1–100)" });
   }
-  const exists = await queryOne("SELECT id FROM vehicle_types WHERE name = ?", [name]);
-  if (exists) return res.status(409).json({ error: "Vehicle type already exists" });
+  const exists = await queryOne(
+    "SELECT id FROM vehicle_types WHERE name = ? AND passenger_count = ?",
+    [name, passengerCount]
+  );
+  if (exists) {
+    return res.status(409).json({
+      error: `Vehicle type already exists for ${name} with ${passengerCount} passengers`,
+    });
+  }
   const rins = await execute(
     "INSERT INTO vehicle_types (name, code, passenger_count, sort_order, is_active) VALUES (?,?,?,?,1)",
     [name, code, passengerCount, Number.isFinite(sortOrder) ? sortOrder : 100]
@@ -83,11 +88,18 @@ r.patch("/:id", requireAuth, requireAdmin, async (req, res) => {
   if (req.body?.passenger_count !== undefined && passengerCount == null) {
     return res.status(400).json({ error: "passenger_count must be 1–100" });
   }
-  const clash = await queryOne("SELECT id FROM vehicle_types WHERE name = ? AND id <> ?", [
-    name,
-    row.id,
-  ]);
-  if (clash) return res.status(409).json({ error: "Vehicle type already exists" });
+  if (passengerCount == null) {
+    return res.status(400).json({ error: "passenger_count required (1–100)" });
+  }
+  const clash = await queryOne(
+    "SELECT id FROM vehicle_types WHERE name = ? AND passenger_count = ? AND id <> ?",
+    [name, passengerCount, row.id]
+  );
+  if (clash) {
+    return res.status(409).json({
+      error: `Vehicle type already exists for ${name} with ${passengerCount} passengers`,
+    });
+  }
   await execute(
     "UPDATE vehicle_types SET name=?, code=?, passenger_count=?, sort_order=?, is_active=? WHERE id=?",
     [

@@ -129,8 +129,9 @@ export default function AdminVehicleTypes() {
       <div>
         <h1 className="text-2xl font-bold text-btt-navy">Vehicle types</h1>
         <p className="text-sm text-slate-600 mt-1">
-          These appear in the vehicle type dropdown for Admin and Site Manager. No. of passengers is shown next to
-          the type and auto-fills when creating a vehicle. Defaults (Sedan, SUV, TT, Bus, …) are loaded automatically.
+          These appear in the vehicle type dropdown for Admin and Site Manager. Same name is allowed with a
+          different passenger count (e.g. SUV 5 and SUV 3); duplicate name + passengers is blocked. Passengers
+          auto-fill when creating a vehicle.
         </p>
       </div>
       {err && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800">{err}</div>}

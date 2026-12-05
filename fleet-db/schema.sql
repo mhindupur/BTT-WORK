@@ -93,7 +93,7 @@ CREATE TABLE vehicle_types (
   sort_order INT NOT NULL DEFAULT 100,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_vehicle_types_name (name),
+  UNIQUE KEY uq_vehicle_types_name_pax (name, passenger_count),
   KEY ix_vehicle_types_active (is_active, sort_order)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

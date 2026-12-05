@@ -4,4 +4,4 @@
 2. **Existing database:** apply unread `migration_0XX_*.sql` files in numeric order
 3. `init-database.sql` only creates the `btt_fleet` database
 
-Latest notable migration: `migration_013_sitecode8_registered_date.sql` (site code width + registered_date + SM notification email).
+Latest notable migration: `migration_018_vehicle_types_name_pax_unique.sql` (vehicle type uniqueness = name + passengers).
