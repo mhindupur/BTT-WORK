@@ -11,7 +11,8 @@
     "reset:clean": "node src/resetDb.js",
     "ensure:admin": "node src/ensureAdmin.js",
     "lookup:user": "node src/lookupUser.js",
-    "db:status": "node src/dbStatus.js"
+    "db:status": "node src/dbStatus.js",
+    "delete:failed-vehicles": "node src/deleteFailedVehicles.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
