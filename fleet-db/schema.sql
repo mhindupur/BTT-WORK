@@ -212,7 +212,7 @@ CREATE TABLE vehicles (
 CREATE TABLE vehicle_documents (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   vehicle_id BIGINT UNSIGNED NOT NULL,
-  doc_type ENUM('RC','INS','FC','PUC','TAX','PERMIT','VP','OTHER') NOT NULL,
+  doc_type ENUM('RC','INS','FC','PUC','TAX','PERMIT','VP','OTHER','DL','POLICE','DPHOTO','DAADHAAR') NOT NULL,
   file_path VARCHAR(512) NOT NULL,
   original_filename VARCHAR(512) NOT NULL,
   expiry_date DATE NULL,

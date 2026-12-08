@@ -1,4 +1,17 @@
-export const VEHICLE_DOC_TYPES = ["RC", "INS", "FC", "PUC", "TAX", "PERMIT", "VP", "OTHER"];
+export const VEHICLE_DOC_TYPES = [
+  "RC",
+  "INS",
+  "FC",
+  "PUC",
+  "TAX",
+  "PERMIT",
+  "VP",
+  "OTHER",
+  "DL",
+  "POLICE",
+  "DPHOTO",
+  "DAADHAAR",
+];
 
 /** Map document type → vehicles.* expiry column (when SM sets expiry on upload). */
 export const DOC_TYPE_VEHICLE_DATE = {
@@ -7,6 +20,8 @@ export const DOC_TYPE_VEHICLE_DATE = {
   PUC: "puc_expiry",
   TAX: "tax_expiry",
   PERMIT: "permit_expiry",
+  DL: "driver_license_expiry",
+  POLICE: "driver_police_verification_expiry",
 };
 
 export function isValidDocType(t) {

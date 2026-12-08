@@ -360,6 +360,7 @@ git pull origin cursor/btt-fleet-proposal
 # Idempotent; API boot also auto-adds these columns via ensureVehicleSchema.
 mysql -ubtt -p -h 127.0.0.1 btt_fleet < fleet-db/migration_015_passbook_driver_bank.sql
 mysql -ubtt -p -h 127.0.0.1 btt_fleet < fleet-db/migration_016_lifetime_tax_owner_aadhaar_bank.sql
+mysql -ubtt -p -h 127.0.0.1 btt_fleet < fleet-db/migration_019_driver_vehicle_doc_types.sql
 
 cd fleet-api && npm install --omit=dev
 unset DATABASE_URL

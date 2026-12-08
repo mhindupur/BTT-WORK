@@ -73,6 +73,15 @@ function isExpiryStillValid(expiry) {
   return String(expiry).slice(0, 10) > todayIsoDate();
 }
 
+/** Keep legacy vehicles.driver_license_path in sync when DL is uploaded as a document. */
+async function syncLegacyDriverLicensePath(vehicleId, docType, filePath, originalFilename) {
+  if (docType !== "DL") return;
+  await execute(
+    `UPDATE vehicles SET driver_license_path=?, driver_license_original_filename=? WHERE id=?`,
+    [filePath, originalFilename || null, vehicleId]
+  );
+}
+
 async function assertSmBelongsToClient(siteManagerIds, clientId) {
   for (const smid of siteManagerIds) {
     const sm = await queryOne("SELECT id, client_id FROM site_managers WHERE id = ?", [smid]);
@@ -204,6 +213,12 @@ admin.post("/:id/documents", (req, res, next) => {
   if (vehicleDateCol && expiry) {
     await execute(`UPDATE vehicles SET ${vehicleDateCol} = ? WHERE id = ?`, [expiry, existing.id]);
   }
+  await syncLegacyDriverLicensePath(
+    existing.id,
+    docType,
+    filePath,
+    req.file.originalname || req.file.filename
+  );
   res.status(201).json(await queryOne("SELECT * FROM vehicle_documents WHERE id = ?", [result.insertId]));
 }));
 
@@ -756,6 +771,12 @@ sm.post("/:id/documents", (req, res, next) => {
     if (vehicleDateCol && expiry) {
       await execute(`UPDATE vehicles SET ${vehicleDateCol} = ? WHERE id = ?`, [expiry, existing.id]);
     }
+    await syncLegacyDriverLicensePath(
+      existing.id,
+      docType,
+      filePath,
+      req.file.originalname || req.file.filename
+    );
 
     if (existing.approval_status === "rejected") {
       await execute("UPDATE vehicles SET approval_status='draft', rejection_note=NULL WHERE id=?", [existing.id]);

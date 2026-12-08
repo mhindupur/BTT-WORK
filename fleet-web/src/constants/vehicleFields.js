@@ -107,6 +107,55 @@ export const COMPLIANCE_UPLOAD_SPECS = [
   { docType: "PERMIT", fileKey: "permit_file", expiryKey: "permit_expiry" },
 ];
 
+/** Driver induction uploads → vehicle_documents (enables admin/SM preview after save). */
+export const DRIVER_DOC_UPLOAD_SPECS = [
+  {
+    docType: "DL",
+    fileKey: "driver_license_file",
+    previewKey: "driver_license_preview_url",
+    savedNameKey: "driver_license_saved_name",
+    expiryKey: "driver_license_expiry",
+  },
+  {
+    docType: "POLICE",
+    fileKey: "driver_police_file",
+    previewKey: "driver_police_preview_url",
+    savedNameKey: "driver_police_saved_name",
+    expiryKey: "driver_police_verification_expiry",
+  },
+  {
+    docType: "DPHOTO",
+    fileKey: "driver_photo_file",
+    previewKey: "driver_photo_preview_url",
+    savedNameKey: "driver_photo_saved_name",
+    expiryKey: null,
+    imageOnly: true,
+  },
+  {
+    docType: "DAADHAAR",
+    fileKey: "driver_aadhaar_file",
+    previewKey: "driver_aadhaar_preview_url",
+    savedNameKey: "driver_aadhaar_saved_name",
+    expiryKey: null,
+  },
+];
+
+/** Merge saved vehicle_documents into form preview fields (admin edit / reopen). */
+export function hydrateFormFromSavedDocs(form, docs, mediaUrlFn) {
+  const next = { ...form };
+  const byType = {};
+  for (const d of docs || []) {
+    if (!byType[d.doc_type]) byType[d.doc_type] = d;
+  }
+  for (const spec of DRIVER_DOC_UPLOAD_SPECS) {
+    const d = byType[spec.docType];
+    if (!d?.file_path) continue;
+    next[spec.previewKey] = mediaUrlFn ? mediaUrlFn(d.file_path) : d.file_path;
+    next[spec.savedNameKey] = d.original_filename || spec.docType;
+  }
+  return next;
+}
+
 /** Extra vehicle info fields (beyond registration / client / type). */
 export const emptyVehicleDetails = () => ({
   ownership: "",
@@ -127,14 +176,18 @@ export const emptyVehicleDetails = () => ({
   driver_aadhaar_number: "",
   driver_license_file: null,
   driver_license_preview_url: "",
+  driver_license_saved_name: "",
   driver_police_file: null,
   driver_police_preview_url: "",
+  driver_police_saved_name: "",
   driver_badge_file: null,
   driver_badge_preview_url: "",
   driver_photo_file: null,
   driver_photo_preview_url: "",
+  driver_photo_saved_name: "",
   driver_aadhaar_file: null,
   driver_aadhaar_preview_url: "",
+  driver_aadhaar_saved_name: "",
   passbook_category: "",
   pan_number: "",
   party_aadhaar_number: "",

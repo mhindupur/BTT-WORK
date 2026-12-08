@@ -5,6 +5,7 @@ import {
   AC_TYPE_OPTIONS,
   BLOOD_GROUP_OPTIONS,
   BTT_OWNER_NAME,
+  DRIVER_DOC_UPLOAD_SPECS,
   FUEL_TYPE_OPTIONS,
   GPS_OPTIONS,
   OWNERSHIP_OPTIONS,
@@ -82,6 +83,8 @@ function FileWithPreview({
   /** Optional already-saved server URL (e.g. /uploads/...). Enables preview when no new file chosen. */
   existingUrl = "",
   existingName = "",
+  /** When set (admin edit), persist the chosen file immediately after local preview. */
+  onPersistFile = null,
 }) {
   const file = value[fileKey];
   const localUrl = value[previewKey] || "";
@@ -110,6 +113,11 @@ function FileWithPreview({
     // Functional merge happens in parent set() — keeps File across parallel patches.
     set({ [fileKey]: next, [previewKey]: nextUrl });
     onShowPreview?.(previewFromFile(next, label, nextUrl));
+    if (typeof onPersistFile === "function") {
+      Promise.resolve(onPersistFile(next)).catch((err) => {
+        console.error(`[FileWithPreview] persist failed for ${label}`, err);
+      });
+    }
   }
 
   const shownName = file?.name || existingName || "";
@@ -555,10 +563,19 @@ export default function VehicleInfoFields({
   showComplianceDocs = true,
   dense = false,
   onShowPreview,
+  /** Admin edit: (spec, file) => Promise — upload driver file to vehicle_documents. */
+  onPersistDriverDoc = null,
 }) {
   // Always merge against latest React state so File uploads are not wiped by
   // concurrent effect patches (registered_date / ownership / defaults).
   const set = (patch) => applyFormPatch(onChange, patch, value);
+
+  function persistDriverSpec(docType) {
+    if (typeof onPersistDriverDoc !== "function") return null;
+    const spec = DRIVER_DOC_UPLOAD_SPECS.find((s) => s.docType === docType);
+    if (!spec) return null;
+    return (file) => onPersistDriverDoc(spec, file);
+  }
   // Panel-width responsive (not viewport):
   // - wide form / small PDF preview → 2–3 columns (horizontal)
   // - narrow form / large PDF preview → 1 column (vertical, full width)
@@ -1216,6 +1233,7 @@ export default function VehicleInfoFields({
             set={set}
             onShowPreview={onShowPreview}
             existingName={value.driver_license_saved_name || ""}
+            onPersistFile={persistDriverSpec("DL")}
           />
           <Labeled label="DL expiry date">
             <input
@@ -1262,6 +1280,8 @@ export default function VehicleInfoFields({
             value={value}
             set={set}
             onShowPreview={onShowPreview}
+            existingName={value.driver_police_saved_name || ""}
+            onPersistFile={persistDriverSpec("POLICE")}
           />
           <Labeled label="Police verification expiry date">
             <input
@@ -1280,6 +1300,8 @@ export default function VehicleInfoFields({
             set={set}
             imageOnly
             onShowPreview={onShowPreview}
+            existingName={value.driver_photo_saved_name || ""}
+            onPersistFile={persistDriverSpec("DPHOTO")}
           />
           {!sameAsOwner ? (
             <>
@@ -1290,6 +1312,8 @@ export default function VehicleInfoFields({
                 value={value}
                 set={set}
                 onShowPreview={onShowPreview}
+                existingName={value.driver_aadhaar_saved_name || ""}
+                onPersistFile={persistDriverSpec("DAADHAAR")}
               />
               <Labeled label="Driver Aadhaar number">
                 <input

@@ -8,6 +8,7 @@ import { RcBookUploadField } from "../../components/RcBookPanel";
 import VehicleInfoFields from "../../components/VehicleInfoFields";
 import {
   COMPLIANCE_UPLOAD_SPECS,
+  DRIVER_DOC_UPLOAD_SPECS,
   detailsPayload,
   emptyVehicleDetails,
 } from "../../constants/vehicleFields";
@@ -244,6 +245,11 @@ export default function SmVehicles() {
         rememberFile(spec.docType, sourceForm[spec.fileKey]);
       }
     }
+    for (const spec of DRIVER_DOC_UPLOAD_SPECS) {
+      if (Object.prototype.hasOwnProperty.call(sourceForm, spec.fileKey)) {
+        rememberFile(spec.docType, sourceForm[spec.fileKey]);
+      }
+    }
   }
 
   /** Drop-in setForm that remembers File objects outside React state. */
@@ -273,6 +279,16 @@ export default function SmVehicles() {
         file,
         docType: spec.docType,
         expiry: sourceForm[spec.expiryKey] || "",
+      });
+    }
+    for (const spec of DRIVER_DOC_UPLOAD_SPECS) {
+      if (spec.docType === "DAADHAAR" && sourceForm.driver_same_as_owner) continue;
+      const file = bag[spec.docType] || sourceForm[spec.fileKey];
+      if (!(file instanceof File)) continue;
+      uploads.push({
+        file,
+        docType: spec.docType,
+        expiry: spec.expiryKey ? sourceForm[spec.expiryKey] || "" : "",
       });
     }
     const ok = [];

@@ -13,8 +13,10 @@ import {
   detailsFromVehicleRow,
   detailsPayload,
   emptyVehicleDetails,
+  hydrateFormFromSavedDocs,
   ownershipLabel,
 } from "../../constants/vehicleFields";
+import { isExpiryAfterToday } from "../../utils/dateRules";
 import { useLayoutChrome } from "../../layoutChrome";
 import { downloadExcel, excelStamp } from "../../utils/exportExcel";
 import { matchSearch, uniqueOptions } from "../../utils/listFilter";
@@ -206,13 +208,20 @@ export default function AdminVehicles() {
     }
   }
 
-  async function loadEditDocs(vehicleId) {
+  async function loadEditDocs(vehicleId, baseForm = null) {
     if (!vehicleId) {
       setEditDocs([]);
-      return;
+      return [];
     }
     const { data } = await api.get(`/admin/vehicles/${vehicleId}/documents`);
-    setEditDocs(Array.isArray(data) ? data : []);
+    const docs = Array.isArray(data) ? data : [];
+    setEditDocs(docs);
+    if (baseForm) {
+      setEditing(hydrateFormFromSavedDocs(baseForm, docs, mediaUrl));
+    } else {
+      setEditing((prev) => (prev ? hydrateFormFromSavedDocs(prev, docs, mediaUrl) : prev));
+    }
+    return docs;
   }
 
   async function openEdit(row) {
@@ -222,12 +231,12 @@ export default function AdminVehicles() {
     setEditDocs([]);
     const sm = smForSite(clients, row.client_id);
     const details = detailsFromVehicleRow(row);
-    // Enable driver DL preview when a saved file path exists on the vehicle.
+    // Legacy column fallback until DL is also stored in vehicle_documents.
     if (row.driver_license_path) {
       details.driver_license_preview_url = mediaUrl(row.driver_license_path);
       details.driver_license_saved_name = row.driver_license_original_filename || "Driving licence";
     }
-    setEditing({
+    const base = {
       id: row.id,
       client_id: String(row.client_id),
       site_manager_id: sm.id || (row.site_manager_id != null ? String(row.site_manager_id) : ""),
@@ -236,9 +245,10 @@ export default function AdminVehicles() {
       vehicle_serial: row.vehicle_serial || "",
       is_active: row.is_active !== 0 && row.is_active !== false,
       ...details,
-    });
+    };
+    setEditing(base);
     try {
-      await loadEditDocs(row.id);
+      await loadEditDocs(row.id, base);
     } catch (ex) {
       setEditDocsErr(ex.response?.data?.error || ex.message || "Failed to load documents");
     }
@@ -252,7 +262,7 @@ export default function AdminVehicles() {
       const fd = new FormData();
       fd.append("file", file, file.name || `${docType}.bin`);
       fd.append("doc_type", docType);
-      if (expiry) fd.append("expiry_date", expiry);
+      if (expiry && isExpiryAfterToday(expiry)) fd.append("expiry_date", expiry);
       const { data } = await api.post(`/admin/vehicles/${editing.id}/documents`, fd);
       await loadEditDocs(editing.id);
       if (data?.file_path) {
@@ -262,6 +272,7 @@ export default function AdminVehicles() {
       }
     } catch (ex) {
       setEditDocsErr(ex.response?.data?.error || ex.message || "Upload failed");
+      throw ex;
     } finally {
       setEditDocsBusy(false);
     }
@@ -784,6 +795,20 @@ export default function AdminVehicles() {
                       showComplianceDocs={false}
                       showExpirySection
                       onShowPreview={setEditPreview}
+                      onPersistDriverDoc={async (spec, file) => {
+                        const expiry = spec.expiryKey
+                          ? String(editing[spec.expiryKey] || "").slice(0, 10)
+                          : "";
+                        await uploadEditDoc(spec.docType, file, expiry);
+                        setEditing((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                [spec.savedNameKey]: file.name || spec.docType,
+                              }
+                            : prev
+                        );
+                      }}
                     />
 
                     {editErr && <p className="text-red-600 text-sm">{editErr}</p>}
