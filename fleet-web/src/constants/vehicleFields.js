@@ -240,8 +240,12 @@ export function detailsFromVehicleRow(row = {}) {
     d.ownership = "OWN";
     d.driver_same_as_owner = true;
   }
-  if (isCompanyOwnedOwnership(d.ownership) && !d.owner_name) {
-    d.owner_name = BTT_OWNER_NAME;
+  if (isCompanyOwnedOwnership(d.ownership)) {
+    if (!d.owner_name) d.owner_name = BTT_OWNER_NAME;
+    d.owner_phone = "";
+    d.owner_aadhaar_number = "";
+    d.owner_aadhaar_file = null;
+    d.owner_aadhaar_preview_url = "";
   }
   if (!d.passbook_category) d.passbook_category = "OWNER";
   return d;
@@ -262,6 +266,14 @@ export function detailsPayload(form) {
     driverPhone = ownerPhone;
   }
 
+  // Owned / DCO are company vehicles — do not send personal owner phone / Aadhaar.
+  let ownerAadhaar = nullIfEmpty(form.owner_aadhaar_number);
+  if (isCompanyOwnedOwnership(ownership)) {
+    if (!ownerName) ownerName = BTT_OWNER_NAME;
+    ownerPhone = null;
+    ownerAadhaar = null;
+  }
+
   let accountHolder = nullIfEmpty(form.account_holder_name);
   const passbookCategory = nullIfEmpty(form.passbook_category) || "OWNER";
   if (passbookCategory === "OWNER") {
@@ -273,7 +285,7 @@ export function detailsPayload(form) {
     owner_name: ownerName,
     owner_phone: ownerPhone,
     driver_same_as_owner: sameAsOwner,
-    owner_aadhaar_number: nullIfEmpty(form.owner_aadhaar_number),
+    owner_aadhaar_number: ownerAadhaar,
     lifetime_tax: Boolean(form.lifetime_tax),
     driver_name: driverName,
     driver_phone: driverPhone,

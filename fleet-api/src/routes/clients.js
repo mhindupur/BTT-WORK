@@ -264,7 +264,7 @@ r.post("/", async (req, res) => {
       f.start_date,
       f.vendor_type,
       f.sla_max_age_years,
-      1,
+      f.is_active === 0 || f.is_active === false ? 0 : 1,
     ]
   );
   const clientId = result.insertId;

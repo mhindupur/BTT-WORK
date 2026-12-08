@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import api from "../../api";
+import api, { mediaUrl } from "../../api";
 import DonutChart from "../../components/DonutChart";
 import ListToolbar from "../../components/ListToolbar";
 import ResizableSplit from "../../components/ResizableSplit";
-import DocumentPreviewPanel from "../../components/DocumentPreviewPanel";
+import DocumentPreviewPanel, {
+  PreviewIconButton,
+  previewFromFile,
+} from "../../components/DocumentPreviewPanel";
 import { RcBookUploadField } from "../../components/RcBookPanel";
 import VehicleInfoFields from "../../components/VehicleInfoFields";
-import { APPROVAL_STATUS_LABEL } from "../../constants/vehicleDocs";
+import { APPROVAL_STATUS_LABEL, DOC_STATUS_LABEL, VEHICLE_DOC_SECTIONS } from "../../constants/vehicleDocs";
 import {
   detailsFromVehicleRow,
   detailsPayload,
@@ -36,6 +39,10 @@ function smForSite(clients, clientId) {
   return { id: String(c.site_manager_id), label: `${name}${email}` };
 }
 
+function docTypeTitle(type) {
+  return VEHICLE_DOC_SECTIONS.find((s) => s.type === type)?.title || type;
+}
+
 export default function AdminVehicles() {
   const { setSidebarCollapsed } = useLayoutChrome();
   const [rows, setRows] = useState([]);
@@ -47,6 +54,9 @@ export default function AdminVehicles() {
   const [formErr, setFormErr] = useState("");
   const [editing, setEditing] = useState(null);
   const [editErr, setEditErr] = useState("");
+  const [editDocs, setEditDocs] = useState([]);
+  const [editDocsErr, setEditDocsErr] = useState("");
+  const [editDocsBusy, setEditDocsBusy] = useState(false);
   const [vehicleTypes, setVehicleTypes] = useState([]);
   const [gpsVendors, setGpsVendors] = useState([]);
   const [analytics, setAnalytics] = useState(null);
@@ -198,9 +208,27 @@ export default function AdminVehicles() {
     }
   }
 
-  function openEdit(row) {
+  async function loadEditDocs(vehicleId) {
+    if (!vehicleId) {
+      setEditDocs([]);
+      return;
+    }
+    const { data } = await api.get(`/admin/vehicles/${vehicleId}/documents`);
+    setEditDocs(Array.isArray(data) ? data : []);
+  }
+
+  function previewSavedDoc(doc) {
+    if (!doc?.file_path) return;
+    setEditPreview(
+      previewFromFile(null, docTypeTitle(doc.doc_type), mediaUrl(doc.file_path))
+    );
+  }
+
+  async function openEdit(row) {
     setEditErr("");
+    setEditDocsErr("");
     setEditPreview(null);
+    setEditDocs([]);
     const sm = smForSite(clients, row.client_id);
     setEditing({
       id: row.id,
@@ -212,6 +240,34 @@ export default function AdminVehicles() {
       is_active: row.is_active !== 0 && row.is_active !== false,
       ...detailsFromVehicleRow(row),
     });
+    try {
+      await loadEditDocs(row.id);
+    } catch (ex) {
+      setEditDocsErr(ex.response?.data?.error || ex.message || "Failed to load documents");
+    }
+  }
+
+  async function uploadEditDoc(docType, file, expiry = "") {
+    if (!editing?.id || !file) return;
+    setEditDocsBusy(true);
+    setEditDocsErr("");
+    try {
+      const fd = new FormData();
+      fd.append("file", file, file.name || `${docType}.bin`);
+      fd.append("doc_type", docType);
+      if (expiry) fd.append("expiry_date", expiry);
+      const { data } = await api.post(`/admin/vehicles/${editing.id}/documents`, fd);
+      await loadEditDocs(editing.id);
+      if (data?.file_path) {
+        setEditPreview(
+          previewFromFile(null, docTypeTitle(data.doc_type || docType), mediaUrl(data.file_path))
+        );
+      }
+    } catch (ex) {
+      setEditDocsErr(ex.response?.data?.error || ex.message || "Upload failed");
+    } finally {
+      setEditDocsBusy(false);
+    }
   }
 
   async function toggleVehicleActive(row) {
@@ -646,8 +702,8 @@ export default function AdminVehicles() {
 
       {editing && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-6xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
-            <div className="flex justify-between items-start gap-2">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-6xl w-full h-[90vh] flex flex-col overflow-hidden p-6 gap-4">
+            <div className="flex justify-between items-start gap-2 shrink-0">
               <h2 className="text-lg font-bold text-btt-navy">Edit vehicle</h2>
               <button
                 type="button"
@@ -655,79 +711,190 @@ export default function AdminVehicles() {
                 onClick={() => {
                   setEditing(null);
                   setEditPreview(null);
+                  setEditDocs([]);
+                  setEditDocsErr("");
                 }}
               >
                 ✕
               </button>
             </div>
 
-            <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(280px,42%)] gap-4 items-stretch min-h-[70vh]">
-              <form onSubmit={saveEdit} className="space-y-4 min-w-0 overflow-y-auto max-h-[75vh] pr-1">
-                <RcBookUploadField value={editing} onChange={setEditing} onShowPreview={setEditPreview} />
-                <select
-                  className="w-full border rounded-lg px-3 py-2"
-                  value={editing.client_id}
-                  onChange={(e) => onSiteChange(e.target.value, setEditing, editing)}
-                  required
-                >
-                  {clients.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {clientLabel(c)}
-                      {c.is_active === 0 || c.is_active === false ? " (inactive)" : ""}
-                    </option>
-                  ))}
-                </select>
-
-                <div className="border rounded-lg px-3 py-2 bg-slate-50 text-sm text-slate-700">
-                  <div className="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">
-                    Site manager
-                  </div>
-                  <div className="mt-0.5">{editSm.label}</div>
-                </div>
-
-                <label className="block">
-                  <span className="text-sm font-medium text-slate-700">Vehicle number *</span>
-                  <input
-                    className="mt-1 w-full border rounded-lg px-3 py-2 font-mono uppercase"
-                    value={editing.registration_number}
-                    onChange={(e) =>
-                      setEditing({ ...editing, registration_number: formatRegInput(e.target.value) })
-                    }
-                  />
-                </label>
-                {editing.vehicle_serial ? (
-                  <p className="text-sm text-slate-600">
-                    Serial: <span className="font-mono font-semibold">{editing.vehicle_serial}</span>
-                  </p>
-                ) : null}
-
-                <VehicleInfoFields
-                  value={editing}
-                  onChange={setEditing}
-                  vehicleTypes={vehicleTypes}
-                  gpsVendors={gpsVendors}
-                  dense
-                  onShowPreview={setEditPreview}
-                />
-
-                {editErr && <p className="text-red-600 text-sm">{editErr}</p>}
-                <div className="flex gap-2 justify-end">
-                  <button
-                    type="button"
-                    className="px-4 py-2 rounded-lg border border-slate-300"
-                    onClick={() => {
-                      setEditing(null);
-                      setEditPreview(null);
-                    }}
+            <div className="flex-1 min-h-0">
+              <ResizableSplit
+                initialLeftPercent={52}
+                left={
+                  <form
+                    onSubmit={saveEdit}
+                    className="space-y-4 min-w-0 h-full overflow-y-auto pr-1"
                   >
-                    Cancel
-                  </button>
-                  <button type="submit" className="px-4 py-2 rounded-lg bg-btt-navy text-white font-medium">
-                    Save
-                  </button>
-                </div>
-              </form>
-              <DocumentPreviewPanel preview={editPreview} />
+                    <RcBookUploadField
+                      value={editing}
+                      onChange={setEditing}
+                      onShowPreview={setEditPreview}
+                    />
+                    <select
+                      className="w-full border rounded-lg px-3 py-2"
+                      value={editing.client_id}
+                      onChange={(e) => onSiteChange(e.target.value, setEditing, editing)}
+                      required
+                    >
+                      {clients.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {clientLabel(c)}
+                          {c.is_active === 0 || c.is_active === false ? " (inactive)" : ""}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="border rounded-lg px-3 py-2 bg-slate-50 text-sm text-slate-700">
+                      <div className="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">
+                        Site manager
+                      </div>
+                      <div className="mt-0.5">{editSm.label}</div>
+                    </div>
+
+                    <label className="block">
+                      <span className="text-sm font-medium text-slate-700">Vehicle number *</span>
+                      <input
+                        className="mt-1 w-full border rounded-lg px-3 py-2 font-mono uppercase"
+                        value={editing.registration_number}
+                        onChange={(e) =>
+                          setEditing({
+                            ...editing,
+                            registration_number: formatRegInput(e.target.value),
+                          })
+                        }
+                      />
+                    </label>
+                    {editing.vehicle_serial ? (
+                      <p className="text-sm text-slate-600">
+                        Serial:{" "}
+                        <span className="font-mono font-semibold">{editing.vehicle_serial}</span>
+                      </p>
+                    ) : null}
+
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-sm font-bold text-btt-navy">Uploaded documents</div>
+                        <span className="text-xs text-slate-500">
+                          {editDocs.length
+                            ? `${editDocs.length} current file(s)`
+                            : "None yet — upload below"}
+                        </span>
+                      </div>
+                      {editDocsErr ? <p className="text-sm text-red-600">{editDocsErr}</p> : null}
+                      {editDocs.length ? (
+                        <ul className="space-y-2">
+                          {editDocs.map((d) => (
+                            <li
+                              key={d.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-sm font-semibold text-slate-800">
+                                  {docTypeTitle(d.doc_type)}
+                                </div>
+                                <div className="text-xs text-slate-500 truncate" title={d.original_filename}>
+                                  {d.original_filename}
+                                  {d.expiry_date
+                                    ? ` · exp ${String(d.expiry_date).slice(0, 10)}`
+                                    : ""}
+                                  {d.status
+                                    ? ` · ${DOC_STATUS_LABEL[d.status] || d.status}`
+                                    : ""}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <PreviewIconButton
+                                  title={`Preview ${docTypeTitle(d.doc_type)}`}
+                                  onClick={() => previewSavedDoc(d)}
+                                />
+                                <a
+                                  href={mediaUrl(d.file_path)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-xs font-semibold text-btt-navy underline"
+                                >
+                                  Open
+                                </a>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-xs text-slate-500">
+                          No saved documents for this vehicle yet.
+                        </p>
+                      )}
+                      <div className="grid sm:grid-cols-2 gap-2 pt-1">
+                        {VEHICLE_DOC_SECTIONS.filter((s) => !s.optional).map((s) => (
+                          <label
+                            key={s.type}
+                            className="block rounded-lg border border-dashed border-slate-300 bg-white px-2 py-2 text-xs"
+                          >
+                            <span className="font-semibold text-slate-700">
+                              Replace / upload {s.title}
+                            </span>
+                            <input
+                              type="file"
+                              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                              className="mt-1 block w-full text-[11px]"
+                              disabled={editDocsBusy}
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = "";
+                                if (!file) return;
+                                const expiry =
+                                  s.needsExpiry && s.vehicleDateField
+                                    ? String(editing[s.vehicleDateField] || "").slice(0, 10)
+                                    : "";
+                                uploadEditDoc(s.type, file, expiry).catch(console.error);
+                              }}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    <VehicleInfoFields
+                      value={editing}
+                      onChange={setEditing}
+                      vehicleTypes={vehicleTypes}
+                      gpsVendors={gpsVendors}
+                      dense
+                      onShowPreview={setEditPreview}
+                    />
+
+                    {editErr && <p className="text-red-600 text-sm">{editErr}</p>}
+                    <div className="flex gap-2 justify-end sticky bottom-0 bg-white pt-2 pb-1">
+                      <button
+                        type="button"
+                        className="px-4 py-2 rounded-lg border border-slate-300"
+                        onClick={() => {
+                          setEditing(null);
+                          setEditPreview(null);
+                          setEditDocs([]);
+                          setEditDocsErr("");
+                        }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-4 py-2 rounded-lg bg-btt-navy text-white font-medium"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </form>
+                }
+                right={
+                  <DocumentPreviewPanel
+                    preview={editPreview}
+                    emptyHint="Click Preview on an uploaded document, or choose a file on the left to view it here."
+                  />
+                }
+              />
             </div>
           </div>
         </div>

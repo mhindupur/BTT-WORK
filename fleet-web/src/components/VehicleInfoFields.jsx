@@ -636,11 +636,21 @@ export default function VehicleInfoFields({
     if (code === "OWN" || code === "OWNER") {
       patch.owner_name = BTT_OWNER_NAME;
       applyOwnerNameSideEffects(BTT_OWNER_NAME, patch);
+      // Owned: company vehicle — no personal owner phone / Aadhaar
+      patch.owner_phone = "";
+      patch.owner_aadhaar_number = "";
+      patch.owner_aadhaar_file = null;
+      patch.owner_aadhaar_preview_url = "";
       // Owned: bank details not used — clear category so UI stays empty while greyed out
       patch.passbook_category = "";
     } else if (code === "DCO") {
       patch.owner_name = BTT_OWNER_NAME;
       applyOwnerNameSideEffects(BTT_OWNER_NAME, patch);
+      // DCO: company vehicle — no personal owner phone / Aadhaar
+      patch.owner_phone = "";
+      patch.owner_aadhaar_number = "";
+      patch.owner_aadhaar_file = null;
+      patch.owner_aadhaar_preview_url = "";
       // DCO: only Contract/Agreement Holder — select by default
       patch.passbook_category = "CONTRACT";
     } else if (code === "ATTACHED") {
@@ -758,32 +768,40 @@ export default function VehicleInfoFields({
               required
             />
           </Labeled>
-          <Labeled label="Owner contact number *">
-            <PhoneInput
-              value={value.owner_phone || ""}
-              onChange={onOwnerPhoneChange}
-              className={inputCls}
-              required
-            />
-          </Labeled>
-          <FileWithPreview
-            label="Owner Aadhaar document"
-            fileKey="owner_aadhaar_file"
-            previewKey="owner_aadhaar_preview_url"
-            value={value}
-            set={set}
-            onShowPreview={onShowPreview}
-          />
-          <Labeled label="Owner Aadhaar number">
-            <input
-              className={`${inputCls} font-mono`}
-              value={value.owner_aadhaar_number || ""}
-              onChange={(e) => set({ owner_aadhaar_number: digitsOnly(e.target.value, 12) })}
-              inputMode="numeric"
-              maxLength={12}
-              placeholder="12 digits"
-            />
-          </Labeled>
+          {!companyOwned ? (
+            <>
+              <Labeled label="Owner contact number *">
+                <PhoneInput
+                  value={value.owner_phone || ""}
+                  onChange={onOwnerPhoneChange}
+                  className={inputCls}
+                  required
+                />
+              </Labeled>
+              <FileWithPreview
+                label="Owner Aadhaar document"
+                fileKey="owner_aadhaar_file"
+                previewKey="owner_aadhaar_preview_url"
+                value={value}
+                set={set}
+                onShowPreview={onShowPreview}
+              />
+              <Labeled label="Owner Aadhaar number">
+                <input
+                  className={`${inputCls} font-mono`}
+                  value={value.owner_aadhaar_number || ""}
+                  onChange={(e) => set({ owner_aadhaar_number: digitsOnly(e.target.value, 12) })}
+                  inputMode="numeric"
+                  maxLength={12}
+                  placeholder="12 digits"
+                />
+              </Labeled>
+            </>
+          ) : (
+            <p className="@md:col-span-2 text-xs text-slate-500">
+              Owner contact and Aadhaar are not required for Owned / DCO (company name).
+            </p>
+          )}
         </div>
       </div>
 

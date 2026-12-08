@@ -162,6 +162,51 @@ admin.get("/:id/documents", async (req, res) => {
   res.json(await listDocs(req.params.id, { history }));
 });
 
+/** Admin upload / replace a vehicle document (same storage as SM uploads). */
+admin.post("/:id/documents", (req, res, next) => {
+  uploadDoc.single("file")(req, res, (err) => {
+    if (err) {
+      console.error("[admin/documents] multer error:", err.message);
+      return res.status(400).json({ error: err.message || "File upload failed" });
+    }
+    next();
+  });
+}, asyncHandler(async (req, res) => {
+  const existing = await queryOne("SELECT * FROM vehicles WHERE id = ?", [req.params.id]);
+  if (!existing) return res.status(404).json({ error: "Not found" });
+  if (!req.file) return res.status(400).json({ error: "file required" });
+  const docType = String(req.body?.doc_type || "").toUpperCase();
+  if (!isValidDocType(docType)) {
+    return res.status(400).json({ error: `doc_type must be one of: ${VEHICLE_DOC_TYPES.join(", ")}` });
+  }
+  const expiry = req.body?.expiry_date ? String(req.body.expiry_date).slice(0, 10) : null;
+  if (expiry) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(expiry)) {
+      return res.status(400).json({ error: "Invalid expiry_date" });
+    }
+    if (expiry <= todayIsoDate()) {
+      return res.status(400).json({ error: "Document expiry must be after today" });
+    }
+  }
+  const filePath = `/uploads/vehicles/${req.file.filename}`;
+  await execute(
+    `UPDATE vehicle_documents SET is_current = 0, superseded_at = NOW()
+     WHERE vehicle_id = ? AND doc_type = ? AND is_current = 1`,
+    [existing.id, docType]
+  );
+  const result = await execute(
+    `INSERT INTO vehicle_documents
+      (vehicle_id, doc_type, file_path, original_filename, expiry_date, status, is_current, uploaded_by_user_id)
+     VALUES (?,?,?,?,?,'pending',1,?)`,
+    [existing.id, docType, filePath, req.file.originalname || req.file.filename, expiry, req.user.id]
+  );
+  const vehicleDateCol = DOC_TYPE_VEHICLE_DATE[docType];
+  if (vehicleDateCol && expiry) {
+    await execute(`UPDATE vehicles SET ${vehicleDateCol} = ? WHERE id = ?`, [expiry, existing.id]);
+  }
+  res.status(201).json(await queryOne("SELECT * FROM vehicle_documents WHERE id = ?", [result.insertId]));
+}));
+
 admin.post("/", asyncHandler(async (req, res) => {
   const { client_id, registration_number, site_manager_id, site_manager_ids } = req.body || {};
   if (!client_id) return res.status(400).json({ error: "client_id required" });
