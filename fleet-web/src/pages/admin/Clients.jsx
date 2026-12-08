@@ -17,7 +17,7 @@ const emptyForm = () => ({
   longitude: "",
   start_date: "",
   vendor_type: "",
-  sla_max_age_years: "15",
+  sla_max_age_years: "1",
   is_active: true,
   account_manager_user_id: "",
   sm_full_name: "",
@@ -40,7 +40,7 @@ function fromRow(c) {
     longitude: c.longitude != null ? String(c.longitude) : "",
     start_date: c.start_date ? String(c.start_date).slice(0, 10) : "",
     vendor_type: c.vendor_type || "",
-    sla_max_age_years: c.sla_max_age_years != null ? String(c.sla_max_age_years) : "15",
+    sla_max_age_years: c.sla_max_age_years != null ? String(c.sla_max_age_years) : "1",
     is_active: !(c.is_active === 0 || c.is_active === false),
     account_manager_user_id:
       Array.isArray(c.account_manager_user_ids) && c.account_manager_user_ids[0]
@@ -67,7 +67,12 @@ function sitePayload(form, { includeSmPassword = true } = {}) {
     longitude: form.longitude === "" ? null : Number(form.longitude),
     start_date: form.start_date || null,
     vendor_type: form.vendor_type || null,
-    sla_max_age_years: form.sla_max_age_years === "" ? 15 : Number(form.sla_max_age_years),
+    sla_max_age_years: (() => {
+      if (form.sla_max_age_years === "" || form.sla_max_age_years == null) return 1;
+      const n = Number(form.sla_max_age_years);
+      if (!Number.isFinite(n) || n < 1) return 1;
+      return Math.min(Math.trunc(n), 15);
+    })(),
     is_active: form.is_active !== false,
     account_manager_user_id:
       form.account_manager_user_id === "" ? null : Number(form.account_manager_user_id),
@@ -310,18 +315,24 @@ export default function AdminClients() {
       </select>
       <label className="block">
         <span className="text-xs font-semibold text-slate-600">
-          SLA — max vehicle age (years, max 15)
+          SLA — max vehicle age (years, 1–15, default 1)
         </span>
         <input
           className="mt-1 w-full border rounded-lg px-3 py-2"
           type="number"
           min={1}
           max={15}
-          placeholder="15"
+          placeholder="1"
           value={value.sla_max_age_years}
-          onChange={(e) =>
-            setValue({ ...value, sla_max_age_years: e.target.value.replace(/\D/g, "").slice(0, 2) })
-          }
+          onChange={(e) => {
+            const raw = e.target.value.replace(/\D/g, "").slice(0, 2);
+            if (raw === "") {
+              setValue({ ...value, sla_max_age_years: "" });
+              return;
+            }
+            const n = Math.min(Math.max(Number(raw) || 1, 1), 15);
+            setValue({ ...value, sla_max_age_years: String(n) });
+          }}
         />
       </label>
       <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 self-end pb-2">
@@ -393,7 +404,7 @@ export default function AdminClients() {
             <strong>Order:</strong> create an Account Manager first (sites optional), then create the site
             here and select that AM. Site manager + account manager are required on the site. Site code
             (8–10 alphanumeric) is the Site Manager login; credentials are emailed. SLA max vehicle age
-            defaults to under 15 years.
+            defaults to 1 year (hard max 15).
           </p>
         </div>
         <button
@@ -491,7 +502,7 @@ export default function AdminClients() {
                   ) : null}
                 </td>
                 <td className="p-3 text-slate-600">{c.account_manager_names || "—"}</td>
-                <td className="p-3">{c.sla_max_age_years ? `< ${c.sla_max_age_years} yrs` : "< 15 yrs"}</td>
+                <td className="p-3">{c.sla_max_age_years ? `< ${c.sla_max_age_years} yrs` : "< 1 yr"}</td>
                 <td className="p-3">
                   <span
                     className={`text-xs font-semibold px-2 py-0.5 rounded ${

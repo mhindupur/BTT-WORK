@@ -1,5 +1,7 @@
 /** Global hard cap: vehicle age must be younger than this many years. */
 export const GLOBAL_MAX_VEHICLE_AGE_YEARS = 15;
+/** Default site SLA when not set (admin site form + API create). */
+export const DEFAULT_SLA_MAX_AGE_YEARS = 1;
 
 export function vehicleAgeYears(registrationDate, manufactureYear, asOf = new Date()) {
   let start = null;
@@ -16,15 +18,20 @@ export function vehicleAgeYears(registrationDate, manufactureYear, asOf = new Da
   return years;
 }
 
-/** Effective SLA years for a site (site override capped by global max; default = global max). */
+/** Clamp a raw SLA years value into [1, GLOBAL_MAX]. */
+export function clampSlaYears(raw, fallback = DEFAULT_SLA_MAX_AGE_YEARS) {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(Math.max(Math.trunc(n), 1), GLOBAL_MAX_VEHICLE_AGE_YEARS);
+}
+
+/** Effective SLA years for a site (capped at 15; default 1 when unset). */
 export function effectiveSlaYears(client) {
-  const raw = client?.sla_max_age_years != null ? Number(client.sla_max_age_years) : null;
-  if (!raw || raw <= 0) return GLOBAL_MAX_VEHICLE_AGE_YEARS;
-  return Math.min(raw, GLOBAL_MAX_VEHICLE_AGE_YEARS);
+  return clampSlaYears(client?.sla_max_age_years, DEFAULT_SLA_MAX_AGE_YEARS);
 }
 
 /**
- * Vehicles must be younger than the effective SLA (default/global max 15 years).
+ * Vehicles must be younger than the effective SLA (default 1 year, hard max 15).
  * Uses registered_date when present, else registration_date.
  */
 export function assertVehicleSla(client, fields) {
@@ -54,6 +61,6 @@ export const SLA_SELECT = `c.site_code, c.sla_max_age_years, c.is_active AS clie
     WHEN COALESCE(v.registered_date, v.registration_date, IF(v.manufacture_year IS NULL, NULL, STR_TO_DATE(CONCAT(v.manufacture_year,'-01-01'), '%Y-%m-%d'))) IS NULL THEN 0
     WHEN TIMESTAMPDIFF(YEAR,
       COALESCE(v.registered_date, v.registration_date, STR_TO_DATE(CONCAT(v.manufacture_year,'-01-01'), '%Y-%m-%d')),
-      CURDATE()) >= LEAST(COALESCE(NULLIF(c.sla_max_age_years, 0), 15), 15) THEN 1
+      CURDATE()) >= LEAST(COALESCE(NULLIF(c.sla_max_age_years, 0), 1), 15) THEN 1
     ELSE 0
   END AS sla_exceeded`;

@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import { query, queryOne, execute } from "../db.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
 import { normalizeSiteCode } from "../utils/vehicleReg.js";
-import { GLOBAL_MAX_VEHICLE_AGE_YEARS } from "../utils/vehicleSla.js";
+import { DEFAULT_SLA_MAX_AGE_YEARS, clampSlaYears } from "../utils/vehicleSla.js";
 import { sendSiteManagerCredentialsEmail } from "../services/mail.js";
 
 const r = Router();
@@ -70,14 +70,9 @@ function pickClientFields(body, existing = {}) {
   }
   if (Object.prototype.hasOwnProperty.call(body, "sla_max_age_years")) {
     if (body.sla_max_age_years === "" || body.sla_max_age_years == null) {
-      out.sla_max_age_years = GLOBAL_MAX_VEHICLE_AGE_YEARS;
+      out.sla_max_age_years = DEFAULT_SLA_MAX_AGE_YEARS;
     } else {
-      const n = Number(body.sla_max_age_years);
-      if (Number.isFinite(n) && n > 0) {
-        out.sla_max_age_years = Math.min(n, GLOBAL_MAX_VEHICLE_AGE_YEARS);
-      } else {
-        out.sla_max_age_years = GLOBAL_MAX_VEHICLE_AGE_YEARS;
-      }
+      out.sla_max_age_years = clampSlaYears(body.sla_max_age_years, DEFAULT_SLA_MAX_AGE_YEARS);
     }
   }
   if (Object.prototype.hasOwnProperty.call(body, "is_active")) {
@@ -248,7 +243,8 @@ r.post("/", async (req, res) => {
     });
   }
 
-  if (f.sla_max_age_years == null) f.sla_max_age_years = GLOBAL_MAX_VEHICLE_AGE_YEARS;
+  if (f.sla_max_age_years == null) f.sla_max_age_years = DEFAULT_SLA_MAX_AGE_YEARS;
+  else f.sla_max_age_years = clampSlaYears(f.sla_max_age_years, DEFAULT_SLA_MAX_AGE_YEARS);
 
   const result = await execute(
     `INSERT INTO clients (name, site_code, email, phone, address, latitude, longitude, start_date, vendor_type, sla_max_age_years, is_active)
@@ -336,7 +332,10 @@ r.patch("/:id", async (req, res) => {
       f.longitude,
       f.start_date,
       f.vendor_type,
-      f.sla_max_age_years ?? existing.sla_max_age_years ?? GLOBAL_MAX_VEHICLE_AGE_YEARS,
+      clampSlaYears(
+        f.sla_max_age_years ?? existing.sla_max_age_years,
+        DEFAULT_SLA_MAX_AGE_YEARS
+      ),
       Object.prototype.hasOwnProperty.call(body, "is_active")
         ? f.is_active
         : existing.is_active == null

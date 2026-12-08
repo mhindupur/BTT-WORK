@@ -124,8 +124,12 @@ export const LIFETIME_TAX_EXPIRY = "2900-01-01";
 
 export function isSlaExceeded(row) {
   if (row?.sla_exceeded === true || row?.sla_exceeded === 1) return true;
-  const sla = row?.sla_max_age_years;
-  if (sla == null || sla === "" || Number(sla) <= 0) return false;
-  const age = vehicleAgeYears(row.registration_date, row.manufacture_year);
-  return age != null && age >= Number(sla);
+  const raw = Number(row?.sla_max_age_years);
+  // Match API: default 1 year when unset; hard cap 15.
+  const sla = Number.isFinite(raw) && raw > 0 ? Math.min(raw, 15) : 1;
+  const age = vehicleAgeYears(
+    row.registered_date || row.registration_date,
+    row.manufacture_year
+  );
+  return age != null && age >= sla;
 }
