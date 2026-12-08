@@ -66,7 +66,10 @@ function dlNumberOnly(v) {
     .replace(/[^A-Z0-9]/g, "");
 }
 
-/** File input; choosing a file auto-previews on the right; eye icon re-opens anytime. */
+/**
+ * File input + eye preview.
+ * Preview is enabled only when a local File, preview URL, or existing server file is present.
+ */
 function FileWithPreview({
   label,
   accept,
@@ -76,16 +79,17 @@ function FileWithPreview({
   set,
   imageOnly = false,
   onShowPreview,
+  /** Optional already-saved server URL (e.g. /uploads/...). Enables preview when no new file chosen. */
+  existingUrl = "",
+  existingName = "",
 }) {
   const file = value[fileKey];
-  const url = value[previewKey] || "";
+  const localUrl = value[previewKey] || "";
+  const url = localUrl || existingUrl || "";
   const hasFile = Boolean(file || url);
 
   function showPreview(nextFile = file, nextUrl = url) {
-    if (!nextFile && !nextUrl) {
-      window.alert("Choose a file first, then click preview.");
-      return;
-    }
+    if (!nextFile && !nextUrl) return;
     onShowPreview?.(previewFromFile(nextFile, label, nextUrl || ""));
   }
 
@@ -108,6 +112,8 @@ function FileWithPreview({
     onShowPreview?.(previewFromFile(next, label, nextUrl));
   }
 
+  const shownName = file?.name || existingName || "";
+
   return (
     <div>
       <Labeled label={label}>
@@ -120,16 +126,18 @@ function FileWithPreview({
           />
           <PreviewIconButton
             disabled={!hasFile}
-            title={`Preview ${label}`}
+            title={hasFile ? `Preview ${label}` : `No ${label} uploaded yet`}
             onClick={() => showPreview()}
           />
         </div>
       </Labeled>
-      {hasFile && file?.name ? (
-        <span className="mt-1 block text-[11px] text-slate-500 truncate" title={file.name}>
-          {file.name}
+      {shownName ? (
+        <span className="mt-1 block text-[11px] text-slate-500 truncate" title={shownName}>
+          {file?.name ? shownName : `Saved: ${shownName}`}
         </span>
-      ) : null}
+      ) : (
+        <span className="mt-1 block text-[11px] text-slate-400">No file uploaded</span>
+      )}
     </div>
   );
 }
@@ -982,159 +990,186 @@ export default function VehicleInfoFields({
       {showComplianceDocs || showExpirySection ? (
         <div>
           <div className="text-sm font-bold text-btt-navy mb-2">Vehicle compliance documents</div>
-          <p className="text-xs text-slate-500 mb-2">
-            PDF, JPG, JPEG, or PNG. Upload shows on the right; use the eye icon anytime. Within the first
-            year / two years from Registered Date, the RC Book is accepted as PUC / FC proof.
-          </p>
+          {showComplianceDocs ? (
+            <p className="text-xs text-slate-500 mb-2">
+              PDF, JPG, JPEG, or PNG. Preview (eye) is enabled only after a file is present. Within the
+              first year / two years from Registered Date, the RC Book is accepted as PUC / FC proof.
+            </p>
+          ) : (
+            <p className="text-xs text-slate-500 mb-2">
+              Expiry dates for compliance. Document files are managed in the Uploaded documents section
+              above.
+            </p>
+          )}
           <div className={grid}>
-            <FileWithPreview
-              label="Insurance document"
-              fileKey="insurance_file"
-              previewKey="insurance_preview_url"
-              value={value}
-              set={set}
-              onShowPreview={onShowPreview}
-            />
-            <Labeled label="Insurance expiry date">
-              <input
-                className={inputCls}
-                type="date"
-                min={minExpiry}
-                value={value.insurance_expiry || ""}
-                onChange={(e) => set({ insurance_expiry: e.target.value })}
-              />
-            </Labeled>
-
-            {fcUploadRequired ? (
+            {showComplianceDocs ? (
               <FileWithPreview
-                label="FC document"
-                fileKey="fc_file"
-                previewKey="fc_preview_url"
+                label="Insurance document"
+                fileKey="insurance_file"
+                previewKey="insurance_preview_url"
                 value={value}
                 set={set}
                 onShowPreview={onShowPreview}
               />
-            ) : (
-              <div className="text-xs text-slate-600 self-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-                {regDate
-                  ? `RC Book is accepted as FC proof until ${addYearsMinusOneDay(regDate, 2)} (Registered Date + 2 years − 1 day). Separate FC upload not required.`
-                  : "Set Registered Date to apply RC-as-FC proof rules."}
-              </div>
-            )}
-            <Labeled
-              label="FC expiry date"
-              hint={
-                !fcUploadRequired && regDate
-                  ? `Auto from RC: Registered Date + 2 years − 1 day`
-                  : undefined
-              }
-            >
-              <input
-                className={!fcUploadRequired ? readonlyCls : inputCls}
-                type="date"
-                min={fcUploadRequired ? minExpiry : undefined}
-                value={value.fitness_expiry || ""}
-                readOnly={!fcUploadRequired}
-                disabled={!fcUploadRequired}
-                onChange={(e) => {
-                  if (fcUploadRequired) set({ fitness_expiry: e.target.value });
-                }}
-              />
-            </Labeled>
-
-            {pucUploadRequired ? (
-              <FileWithPreview
-                label="PUC document"
-                fileKey="puc_file"
-                previewKey="puc_preview_url"
-                value={value}
-                set={set}
-                onShowPreview={onShowPreview}
-              />
-            ) : (
-              <div className="text-xs text-slate-600 self-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-                {regDate
-                  ? `RC Book is accepted as PUC proof until ${addYearsMinusOneDay(regDate, 1)} (Registered Date + 1 year − 1 day). Separate PUC upload not required.`
-                  : "Set Registered Date to apply RC-as-PUC proof rules."}
-              </div>
-            )}
-            <Labeled
-              label="PUC expiry date"
-              hint={
-                !pucUploadRequired && regDate
-                  ? `Auto from RC: Registered Date + 1 year − 1 day`
-                  : undefined
-              }
-            >
-              <input
-                className={!pucUploadRequired ? readonlyCls : inputCls}
-                type="date"
-                min={pucUploadRequired ? minExpiry : undefined}
-                value={value.puc_expiry || ""}
-                readOnly={!pucUploadRequired}
-                disabled={!pucUploadRequired}
-                onChange={(e) => {
-                  if (pucUploadRequired) set({ puc_expiry: e.target.value });
-                }}
-              />
-            </Labeled>
-
-            <FileWithPreview
-              label="Tax document"
-              fileKey="tax_file"
-              previewKey="tax_preview_url"
-              value={value}
-              set={set}
-              onShowPreview={onShowPreview}
-            />
-            <div>
-              <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 cursor-pointer mb-2">
+            ) : null}
+            {showExpirySection ? (
+              <Labeled label="Insurance expiry date">
                 <input
-                  type="checkbox"
-                  className="rounded border-slate-300"
-                  checked={lifetimeTax}
-                  onChange={(e) => {
-                    const on = e.target.checked;
-                    set({
-                      lifetime_tax: on,
-                      tax_expiry: on ? LIFETIME_TAX_EXPIRY : "",
-                    });
-                  }}
-                />
-                Lifetime Tax
-              </label>
-              <Labeled label="Tax expiry date">
-                <input
-                  className={lifetimeTax ? readonlyCls : inputCls}
+                  className={inputCls}
                   type="date"
-                  min={lifetimeTax ? undefined : minExpiry}
-                  value={value.tax_expiry || ""}
-                  readOnly={lifetimeTax}
-                  disabled={lifetimeTax}
+                  min={minExpiry}
+                  value={value.insurance_expiry || ""}
+                  onChange={(e) => set({ insurance_expiry: e.target.value })}
+                />
+              </Labeled>
+            ) : null}
+
+            {showComplianceDocs ? (
+              fcUploadRequired ? (
+                <FileWithPreview
+                  label="FC document"
+                  fileKey="fc_file"
+                  previewKey="fc_preview_url"
+                  value={value}
+                  set={set}
+                  onShowPreview={onShowPreview}
+                />
+              ) : (
+                <div className="text-xs text-slate-600 self-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                  {regDate
+                    ? `RC Book is accepted as FC proof until ${addYearsMinusOneDay(regDate, 2)} (Registered Date + 2 years − 1 day). Separate FC upload not required.`
+                    : "Set Registered Date to apply RC-as-FC proof rules."}
+                </div>
+              )
+            ) : null}
+            {showExpirySection ? (
+              <Labeled
+                label="FC expiry date"
+                hint={
+                  !fcUploadRequired && regDate
+                    ? `Auto from RC: Registered Date + 2 years − 1 day`
+                    : undefined
+                }
+              >
+                <input
+                  className={!fcUploadRequired ? readonlyCls : inputCls}
+                  type="date"
+                  min={fcUploadRequired ? minExpiry : undefined}
+                  value={value.fitness_expiry || ""}
+                  readOnly={!fcUploadRequired}
+                  disabled={!fcUploadRequired}
                   onChange={(e) => {
-                    if (!lifetimeTax) set({ tax_expiry: e.target.value });
+                    if (fcUploadRequired) set({ fitness_expiry: e.target.value });
                   }}
                 />
               </Labeled>
-            </div>
+            ) : null}
 
-            <FileWithPreview
-              label="Permit document"
-              fileKey="permit_file"
-              previewKey="permit_preview_url"
-              value={value}
-              set={set}
-              onShowPreview={onShowPreview}
-            />
-            <Labeled label="Permit expiry date">
-              <input
-                className={inputCls}
-                type="date"
-                min={minExpiry}
-                value={value.permit_expiry || ""}
-                onChange={(e) => set({ permit_expiry: e.target.value })}
+            {showComplianceDocs ? (
+              pucUploadRequired ? (
+                <FileWithPreview
+                  label="PUC document"
+                  fileKey="puc_file"
+                  previewKey="puc_preview_url"
+                  value={value}
+                  set={set}
+                  onShowPreview={onShowPreview}
+                />
+              ) : (
+                <div className="text-xs text-slate-600 self-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                  {regDate
+                    ? `RC Book is accepted as PUC proof until ${addYearsMinusOneDay(regDate, 1)} (Registered Date + 1 year − 1 day). Separate PUC upload not required.`
+                    : "Set Registered Date to apply RC-as-PUC proof rules."}
+                </div>
+              )
+            ) : null}
+            {showExpirySection ? (
+              <Labeled
+                label="PUC expiry date"
+                hint={
+                  !pucUploadRequired && regDate
+                    ? `Auto from RC: Registered Date + 1 year − 1 day`
+                    : undefined
+                }
+              >
+                <input
+                  className={!pucUploadRequired ? readonlyCls : inputCls}
+                  type="date"
+                  min={pucUploadRequired ? minExpiry : undefined}
+                  value={value.puc_expiry || ""}
+                  readOnly={!pucUploadRequired}
+                  disabled={!pucUploadRequired}
+                  onChange={(e) => {
+                    if (pucUploadRequired) set({ puc_expiry: e.target.value });
+                  }}
+                />
+              </Labeled>
+            ) : null}
+
+            {showComplianceDocs ? (
+              <FileWithPreview
+                label="Tax document"
+                fileKey="tax_file"
+                previewKey="tax_preview_url"
+                value={value}
+                set={set}
+                onShowPreview={onShowPreview}
               />
-            </Labeled>
+            ) : null}
+            {showExpirySection ? (
+              <div>
+                <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 cursor-pointer mb-2">
+                  <input
+                    type="checkbox"
+                    className="rounded border-slate-300"
+                    checked={lifetimeTax}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      set({
+                        lifetime_tax: on,
+                        tax_expiry: on ? LIFETIME_TAX_EXPIRY : "",
+                      });
+                    }}
+                  />
+                  Lifetime Tax
+                </label>
+                <Labeled label="Tax expiry date">
+                  <input
+                    className={lifetimeTax ? readonlyCls : inputCls}
+                    type="date"
+                    min={lifetimeTax ? undefined : minExpiry}
+                    value={value.tax_expiry || ""}
+                    readOnly={lifetimeTax}
+                    disabled={lifetimeTax}
+                    onChange={(e) => {
+                      if (!lifetimeTax) set({ tax_expiry: e.target.value });
+                    }}
+                  />
+                </Labeled>
+              </div>
+            ) : null}
+
+            {showComplianceDocs ? (
+              <FileWithPreview
+                label="Permit document"
+                fileKey="permit_file"
+                previewKey="permit_preview_url"
+                value={value}
+                set={set}
+                onShowPreview={onShowPreview}
+              />
+            ) : null}
+            {showExpirySection ? (
+              <Labeled label="Permit expiry date">
+                <input
+                  className={inputCls}
+                  type="date"
+                  min={minExpiry}
+                  value={value.permit_expiry || ""}
+                  onChange={(e) => set({ permit_expiry: e.target.value })}
+                />
+              </Labeled>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -1180,6 +1215,7 @@ export default function VehicleInfoFields({
             value={value}
             set={set}
             onShowPreview={onShowPreview}
+            existingName={value.driver_license_saved_name || ""}
           />
           <Labeled label="DL expiry date">
             <input

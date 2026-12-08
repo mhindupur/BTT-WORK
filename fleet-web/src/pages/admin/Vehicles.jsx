@@ -4,13 +4,11 @@ import api, { mediaUrl } from "../../api";
 import DonutChart from "../../components/DonutChart";
 import ListToolbar from "../../components/ListToolbar";
 import ResizableSplit from "../../components/ResizableSplit";
-import DocumentPreviewPanel, {
-  PreviewIconButton,
-  previewFromFile,
-} from "../../components/DocumentPreviewPanel";
+import DocumentPreviewPanel, { previewFromFile } from "../../components/DocumentPreviewPanel";
 import { RcBookUploadField } from "../../components/RcBookPanel";
 import VehicleInfoFields from "../../components/VehicleInfoFields";
-import { APPROVAL_STATUS_LABEL, DOC_STATUS_LABEL, VEHICLE_DOC_SECTIONS } from "../../constants/vehicleDocs";
+import VehicleSavedDocsEditor from "../../components/VehicleSavedDocsEditor";
+import { APPROVAL_STATUS_LABEL, VEHICLE_DOC_SECTIONS } from "../../constants/vehicleDocs";
 import {
   detailsFromVehicleRow,
   detailsPayload,
@@ -217,19 +215,18 @@ export default function AdminVehicles() {
     setEditDocs(Array.isArray(data) ? data : []);
   }
 
-  function previewSavedDoc(doc) {
-    if (!doc?.file_path) return;
-    setEditPreview(
-      previewFromFile(null, docTypeTitle(doc.doc_type), mediaUrl(doc.file_path))
-    );
-  }
-
   async function openEdit(row) {
     setEditErr("");
     setEditDocsErr("");
     setEditPreview(null);
     setEditDocs([]);
     const sm = smForSite(clients, row.client_id);
+    const details = detailsFromVehicleRow(row);
+    // Enable driver DL preview when a saved file path exists on the vehicle.
+    if (row.driver_license_path) {
+      details.driver_license_preview_url = mediaUrl(row.driver_license_path);
+      details.driver_license_saved_name = row.driver_license_original_filename || "Driving licence";
+    }
     setEditing({
       id: row.id,
       client_id: String(row.client_id),
@@ -238,7 +235,7 @@ export default function AdminVehicles() {
       registration_number: formatRegInput(row.registration_number),
       vehicle_serial: row.vehicle_serial || "",
       is_active: row.is_active !== 0 && row.is_active !== false,
-      ...detailsFromVehicleRow(row),
+      ...details,
     });
     try {
       await loadEditDocs(row.id);
@@ -727,11 +724,6 @@ export default function AdminVehicles() {
                     onSubmit={saveEdit}
                     className="space-y-4 min-w-0 h-full overflow-y-auto pr-1"
                   >
-                    <RcBookUploadField
-                      value={editing}
-                      onChange={setEditing}
-                      onShowPreview={setEditPreview}
-                    />
                     <select
                       className="w-full border rounded-lg px-3 py-2"
                       value={editing.client_id}
@@ -773,88 +765,15 @@ export default function AdminVehicles() {
                       </p>
                     ) : null}
 
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="text-sm font-bold text-btt-navy">Uploaded documents</div>
-                        <span className="text-xs text-slate-500">
-                          {editDocs.length
-                            ? `${editDocs.length} current file(s)`
-                            : "None yet — upload below"}
-                        </span>
-                      </div>
-                      {editDocsErr ? <p className="text-sm text-red-600">{editDocsErr}</p> : null}
-                      {editDocs.length ? (
-                        <ul className="space-y-2">
-                          {editDocs.map((d) => (
-                            <li
-                              key={d.id}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2"
-                            >
-                              <div className="min-w-0">
-                                <div className="text-sm font-semibold text-slate-800">
-                                  {docTypeTitle(d.doc_type)}
-                                </div>
-                                <div className="text-xs text-slate-500 truncate" title={d.original_filename}>
-                                  {d.original_filename}
-                                  {d.expiry_date
-                                    ? ` · exp ${String(d.expiry_date).slice(0, 10)}`
-                                    : ""}
-                                  {d.status
-                                    ? ` · ${DOC_STATUS_LABEL[d.status] || d.status}`
-                                    : ""}
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                <PreviewIconButton
-                                  title={`Preview ${docTypeTitle(d.doc_type)}`}
-                                  onClick={() => previewSavedDoc(d)}
-                                />
-                                <a
-                                  href={mediaUrl(d.file_path)}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="text-xs font-semibold text-btt-navy underline"
-                                >
-                                  Open
-                                </a>
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <p className="text-xs text-slate-500">
-                          No saved documents for this vehicle yet.
-                        </p>
-                      )}
-                      <div className="grid sm:grid-cols-2 gap-2 pt-1">
-                        {VEHICLE_DOC_SECTIONS.filter((s) => !s.optional).map((s) => (
-                          <label
-                            key={s.type}
-                            className="block rounded-lg border border-dashed border-slate-300 bg-white px-2 py-2 text-xs"
-                          >
-                            <span className="font-semibold text-slate-700">
-                              Replace / upload {s.title}
-                            </span>
-                            <input
-                              type="file"
-                              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                              className="mt-1 block w-full text-[11px]"
-                              disabled={editDocsBusy}
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                e.target.value = "";
-                                if (!file) return;
-                                const expiry =
-                                  s.needsExpiry && s.vehicleDateField
-                                    ? String(editing[s.vehicleDateField] || "").slice(0, 10)
-                                    : "";
-                                uploadEditDoc(s.type, file, expiry).catch(console.error);
-                              }}
-                            />
-                          </label>
-                        ))}
-                      </div>
-                    </div>
+                    <VehicleSavedDocsEditor
+                      docs={editDocs}
+                      busy={editDocsBusy}
+                      error={editDocsErr}
+                      onUpload={(docType, file, expiry) =>
+                        uploadEditDoc(docType, file, expiry).catch(console.error)
+                      }
+                      onShowPreview={setEditPreview}
+                    />
 
                     <VehicleInfoFields
                       value={editing}
@@ -862,6 +781,8 @@ export default function AdminVehicles() {
                       vehicleTypes={vehicleTypes}
                       gpsVendors={gpsVendors}
                       dense
+                      showComplianceDocs={false}
+                      showExpirySection
                       onShowPreview={setEditPreview}
                     />
 
@@ -891,7 +812,7 @@ export default function AdminVehicles() {
                 right={
                   <DocumentPreviewPanel
                     preview={editPreview}
-                    emptyHint="Click Preview on an uploaded document, or choose a file on the left to view it here."
+                    emptyHint="Upload a document or click the eye icon when a file exists to preview it here."
                   />
                 }
               />
