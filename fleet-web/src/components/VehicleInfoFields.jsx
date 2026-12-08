@@ -835,7 +835,7 @@ export default function VehicleInfoFields({
         <div className={grid}>
           <Labeled
             label="Registered date *"
-            hint="Vehicle age must be within the site SLA (default 1 year, hard max 15 years)"
+            hint="Vehicle age must be within the site SLA (default 1 year, hard max 25 years)"
           >
             <input
               className={inputCls}

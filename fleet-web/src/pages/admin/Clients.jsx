@@ -71,7 +71,7 @@ function sitePayload(form, { includeSmPassword = true } = {}) {
       if (form.sla_max_age_years === "" || form.sla_max_age_years == null) return 1;
       const n = Number(form.sla_max_age_years);
       if (!Number.isFinite(n) || n < 1) return 1;
-      return Math.min(Math.trunc(n), 15);
+      return Math.min(Math.trunc(n), 25);
     })(),
     is_active: form.is_active !== false,
     account_manager_user_id:
@@ -315,13 +315,13 @@ export default function AdminClients() {
       </select>
       <label className="block">
         <span className="text-xs font-semibold text-slate-600">
-          SLA — max vehicle age (years, 1–15, default 1)
+          SLA — max vehicle age (years, 1–25, default 1)
         </span>
         <input
           className="mt-1 w-full border rounded-lg px-3 py-2"
           type="number"
           min={1}
-          max={15}
+          max={25}
           placeholder="1"
           value={value.sla_max_age_years}
           onChange={(e) => {
@@ -330,7 +330,7 @@ export default function AdminClients() {
               setValue({ ...value, sla_max_age_years: "" });
               return;
             }
-            const n = Math.min(Math.max(Number(raw) || 1, 1), 15);
+            const n = Math.min(Math.max(Number(raw) || 1, 1), 25);
             setValue({ ...value, sla_max_age_years: String(n) });
           }}
         />
@@ -404,7 +404,7 @@ export default function AdminClients() {
             <strong>Order:</strong> create an Account Manager first (sites optional), then create the site
             here and select that AM. Site manager + account manager are required on the site. Site code
             (8–10 alphanumeric) is the Site Manager login; credentials are emailed. SLA max vehicle age
-            defaults to 1 year (hard max 15).
+            defaults to 1 year (hard max 25).
           </p>
         </div>
         <button

@@ -1,5 +1,5 @@
 /** Global hard cap: vehicle age must be younger than this many years. */
-export const GLOBAL_MAX_VEHICLE_AGE_YEARS = 15;
+export const GLOBAL_MAX_VEHICLE_AGE_YEARS = 25;
 /** Default site SLA when not set (admin site form + API create). */
 export const DEFAULT_SLA_MAX_AGE_YEARS = 1;
 
@@ -31,7 +31,7 @@ export function effectiveSlaYears(client) {
 }
 
 /**
- * Vehicles must be younger than the effective SLA (default 1 year, hard max 15).
+ * Vehicles must be younger than the effective SLA (default 1 year, hard max 25).
  * Uses registered_date when present, else registration_date.
  */
 export function assertVehicleSla(client, fields) {
@@ -61,6 +61,6 @@ export const SLA_SELECT = `c.site_code, c.sla_max_age_years, c.is_active AS clie
     WHEN COALESCE(v.registered_date, v.registration_date, IF(v.manufacture_year IS NULL, NULL, STR_TO_DATE(CONCAT(v.manufacture_year,'-01-01'), '%Y-%m-%d'))) IS NULL THEN 0
     WHEN TIMESTAMPDIFF(YEAR,
       COALESCE(v.registered_date, v.registration_date, STR_TO_DATE(CONCAT(v.manufacture_year,'-01-01'), '%Y-%m-%d')),
-      CURDATE()) >= LEAST(COALESCE(NULLIF(c.sla_max_age_years, 0), 1), 15) THEN 1
+      CURDATE()) >= LEAST(COALESCE(NULLIF(c.sla_max_age_years, 0), 1), 25) THEN 1
     ELSE 0
   END AS sla_exceeded`;
