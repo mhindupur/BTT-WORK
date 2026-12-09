@@ -1,16 +1,52 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import api from "../../api";
 import { downloadExcel, excelStamp } from "../../utils/exportExcel";
+
+const STATUS_FILTERS = [
+  { id: "all", label: "All" },
+  { id: "sent", label: "Delivered" },
+  { id: "hold", label: "On Hold" },
+  { id: "failed", label: "Failed" },
+  { id: "no_mobile", label: "No mobile" },
+];
+
+function statusBadge(line) {
+  if (line.is_hold || line.whatsapp_status === "skipped_hold") {
+    return { text: "On Hold", className: "bg-orange-100 text-orange-900 border-orange-200" };
+  }
+  if (line.whatsapp_status === "sent") {
+    return { text: "Delivered", className: "bg-emerald-100 text-emerald-900 border-emerald-200" };
+  }
+  if (line.whatsapp_status === "failed") {
+    return { text: "Failed", className: "bg-red-100 text-red-800 border-red-200" };
+  }
+  if (line.whatsapp_status === "skipped_no_mobile") {
+    return { text: "No mobile", className: "bg-slate-100 text-slate-700 border-slate-200" };
+  }
+  return { text: "Pending", className: "bg-sky-100 text-sky-900 border-sky-200" };
+}
+
+const emptyEdit = {
+  owner_name: "",
+  owner_mobile: "",
+  remarks: "",
+  total_paid_rs: "",
+  fuel_advance_rs: "",
+};
 
 export default function AdminPayments() {
   const [batches, setBatches] = useState([]);
   const [lines, setLines] = useState([]);
   const [batchId, setBatchId] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [periodLabel, setPeriodLabel] = useState("");
   const [waConfig, setWaConfig] = useState(null);
   const [showWaHelp, setShowWaHelp] = useState(false);
+  const [editLine, setEditLine] = useState(null);
+  const [editForm, setEditForm] = useState(emptyEdit);
+  const [busy, setBusy] = useState(false);
 
   async function loadBatches() {
     const { data } = await api.get("/admin/payments/batches");
@@ -25,6 +61,14 @@ export default function AdminPayments() {
       .catch(() => setWaConfig(null));
   }, []);
 
+  async function loadLines(id, status = statusFilter) {
+    setBatchId(String(id));
+    const q = new URLSearchParams({ batch_id: String(id) });
+    if (status && status !== "all") q.set("status", status);
+    const { data } = await api.get(`/admin/payments/lines?${q}`);
+    setLines(data);
+  }
+
   async function onFile(e) {
     const f = e.target.files?.[0];
     if (!f) return;
@@ -37,21 +81,21 @@ export default function AdminPayments() {
       const { data } = await api.post("/admin/payments/uploads", fd);
       const parts = [
         `Batch ${data.batch_id}`,
-        `WhatsApp provider: ${data.whatsapp_provider || "stub"}`,
-        `Sent: ${data.whatsapp_sent ?? data.whatsapp_stub_sent ?? 0}`,
+        `${data.lines || 0} lines across ${data.sheet_count || "?"} sheets`,
+        `WhatsApp: ${data.whatsapp_provider || "stub"}`,
+        `Sent ${data.whatsapp_sent ?? 0}`,
+        `Hold ${data.whatsapp_held ?? 0}`,
+        `Failed ${data.whatsapp_failed ?? 0}`,
+        `No mobile ${data.whatsapp_no_mobile ?? 0}`,
       ];
-      if (data.whatsapp_failed > 0) {
-        parts.push(`Failed: ${data.whatsapp_failed}`);
-      }
-      setMsg(parts.join(". ") + ".");
+      setMsg(parts.join(" · ") + ".");
       if (data.whatsapp_errors?.length) {
-        setErr(
-          data.whatsapp_errors.map((x) => `${x.mobile}: ${x.error}`).join(" · ")
-        );
+        setErr(data.whatsapp_errors.map((x) => `${x.vehicle || x.mobile}: ${x.error}`).join(" · "));
       } else {
         setErr("");
       }
-      loadBatches();
+      await loadBatches();
+      if (data.batch_id) await loadLines(data.batch_id, "all");
     } catch (ex) {
       setErr(ex.response?.data?.error || ex.message);
     }
@@ -65,24 +109,87 @@ export default function AdminPayments() {
       sheetName: "PaymentLines",
       rows: lines,
       columns: [
+        { header: "Sheet", value: (l) => l.sheet_name || "" },
         { header: "Vehicle", value: (l) => l.vehicle_registration || "" },
-        { header: "Owner", value: (l) => l.owner_name || "" },
+        { header: "Beneficiary", value: (l) => l.owner_name || "" },
         { header: "Mobile", value: (l) => l.owner_mobile || "" },
-        { header: "Trip count", value: (l) => l.trip_count ?? "" },
-        { header: "Fuel advance (Rs)", value: (l) => l.fuel_advance_rs ?? "" },
-        { header: "Other deductions (Rs)", value: (l) => l.other_deductions_rs ?? "" },
-        { header: "Total paid (Rs)", value: (l) => l.total_paid_rs ?? "" },
-        { header: "WhatsApp sent", value: (l) => (l.whatsapp_sent_at ? "Yes" : "No") },
+        { header: "Net Payable", value: (l) => l.total_paid_rs ?? "" },
+        { header: "Hold", value: (l) => (l.is_hold ? "Yes" : "No") },
+        { header: "Remarks", value: (l) => l.remarks || "" },
+        { header: "WhatsApp status", value: (l) => l.whatsapp_status || "" },
+        { header: "WhatsApp error", value: (l) => l.whatsapp_error || "" },
         { header: "Public token", value: (l) => l.public_token || "" },
       ],
     });
   }
 
-  async function loadLines(id) {
-    setBatchId(id);
-    const { data } = await api.get(`/admin/payments/lines?batch_id=${id}`);
-    setLines(data);
+  function openEdit(line) {
+    setEditLine(line);
+    setEditForm({
+      owner_name: line.owner_name || "",
+      owner_mobile: line.owner_mobile || "",
+      remarks: line.remarks || "",
+      total_paid_rs: line.total_paid_rs ?? "",
+      fuel_advance_rs: line.fuel_advance_rs ?? "",
+    });
+    setErr("");
   }
+
+  async function saveEdit(e) {
+    e.preventDefault();
+    if (!editLine) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const { data } = await api.patch(`/admin/payments/lines/${editLine.id}`, {
+        owner_name: editForm.owner_name,
+        owner_mobile: editForm.owner_mobile,
+        remarks: editForm.remarks,
+        total_paid_rs: editForm.total_paid_rs === "" ? null : Number(editForm.total_paid_rs),
+        fuel_advance_rs: editForm.fuel_advance_rs === "" ? null : Number(editForm.fuel_advance_rs),
+      });
+      setLines((prev) => prev.map((l) => (l.id === data.id ? { ...l, ...data } : l)));
+      setEditLine(data);
+      setMsg(`Line #${data.id} updated${data.is_hold ? " (still on HOLD)" : ""}.`);
+      await loadBatches();
+    } catch (ex) {
+      setErr(ex.response?.data?.error || ex.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendWhatsApp(line) {
+    setBusy(true);
+    setErr("");
+    try {
+      const { data } = await api.post(`/admin/payments/lines/${line.id}/resend-whatsapp`);
+      setMsg(`WhatsApp sent for ${line.vehicle_registration}.`);
+      setLines((prev) =>
+        prev.map((l) => (l.id === line.id ? { ...l, ...data.line, is_hold: false } : l))
+      );
+      if (editLine?.id === line.id) {
+        setEditLine((prev) => (prev ? { ...prev, ...data.line, is_hold: false } : prev));
+      }
+      await loadBatches();
+    } catch (ex) {
+      setErr(ex.response?.data?.error || ex.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const counts = useMemo(() => {
+    const b = batches.find((x) => String(x.id) === String(batchId));
+    if (!b) return null;
+    return {
+      lines: b.line_count,
+      sent: b.sent_count,
+      hold: b.hold_count,
+      failed: b.failed_count,
+      no_mobile: b.no_mobile_count,
+    };
+  }, [batches, batchId]);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
@@ -91,15 +198,10 @@ export default function AdminPayments() {
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-btt-navy">Payments</h1>
         <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-          Upload an Excel workbook with owner settlement lines. Each row with a{" "}
-          <strong>mobile number</strong> triggers a WhatsApp send (per{" "}
-          <code className="bg-slate-100 px-1 rounded text-xs">WHATSAPP_PROVIDER</code> in{" "}
-          <code className="bg-slate-100 px-1 rounded text-xs">fleet-api/.env</code>
-          ): <strong>stub</strong> (console only), <strong>interakt</strong>, or <strong>meta</strong>. Links use{" "}
-          <code className="bg-slate-100 px-1 rounded text-xs">PAYMENT_PUBLIC_BASE_URL</code> from{" "}
-          <code className="bg-slate-100 px-1 rounded text-xs">fleet-api/.env</code> (e.g.{" "}
-          <code className="bg-slate-100 px-1 rounded text-xs">http://localhost:5174/pay/…</code> now; set your AWS URL
-          later).
+          Upload the client <strong>Billing Format</strong> workbook (all site sheets). Rows with{" "}
+          <strong>HOLD</strong> in Remarks skip WhatsApp. Everyone else with a{" "}
+          <strong>Mobile No.</strong> gets a NUCLICK pay link. After upload, review Delivered vs On Hold,
+          edit held lines, then send WhatsApp.
         </p>
         {waConfig?.payment_link_example && (
           <p className="text-xs text-slate-500 mt-2 font-mono break-all">
@@ -126,55 +228,15 @@ export default function AdminPayments() {
               {showWaHelp ? "Hide setup notes" : "Interakt / Meta setup"}
             </button>
           </div>
-          {waConfig.provider === "interakt" && (
-            <p className="mt-2 text-slate-600">
-              Interakt template configured:{" "}
-              <strong>
-                {waConfig.interakt.configured
-                  ? "yes"
-                  : "no — set INTERAKT_TEMPLATE_NAME and API key or INTERAKT_AUTHORIZATION"}
-              </strong>
-              {waConfig.interakt.template ? ` (${waConfig.interakt.template})` : ""}
-            </p>
-          )}
-          {waConfig.provider === "meta" && (
-            <p className="mt-2 text-slate-600">
-              Meta template configured:{" "}
-              <strong>{waConfig.meta.configured ? "yes" : "no — set META_* vars in .env"}</strong>
-              {waConfig.meta.template ? ` (${waConfig.meta.template})` : ""}
-            </p>
-          )}
           {showWaHelp && (
             <div className="mt-3 p-3 rounded-lg bg-slate-50 border border-slate-100 text-slate-700 space-y-2 text-xs sm:text-sm">
               <p>
-                <strong>Interakt:</strong> Create an approved WhatsApp template with{" "}
-                <strong>one body variable</strong> (the payment URL). Set{" "}
-                <code className="bg-white px-1 rounded">WHATSAPP_PROVIDER=interakt</code>,{" "}
-                <code className="bg-white px-1 rounded">INTERAKT_API_KEY</code>,{" "}
-                <code className="bg-white px-1 rounded">INTERAKT_TEMPLATE_NAME</code>. Use{" "}
-                <code className="bg-white px-1 rounded">INTERAKT_AUTH_MODE=bearer</code> if your project uses Bearer
-                instead of Basic.
+                Set <code className="bg-white px-1 rounded">WHATSAPP_PROVIDER</code> to stub / interakt /
+                meta in <code className="bg-white px-1 rounded">fleet-api/.env</code>. Payment links use{" "}
+                <code className="bg-white px-1 rounded">PAYMENT_PUBLIC_BASE_URL</code> (e.g.{" "}
+                <code className="bg-white px-1 rounded">https://nuclick.bttcabs.com</code>).
               </p>
-              <p>
-                <strong>Meta Cloud API:</strong> Set{" "}
-                <code className="bg-white px-1 rounded">WHATSAPP_PROVIDER=meta</code>,{" "}
-                <code className="bg-white px-1 rounded">META_WHATSAPP_PHONE_NUMBER_ID</code>,{" "}
-                <code className="bg-white px-1 rounded">META_WHATSAPP_ACCESS_TOKEN</code>, and a template name matching
-                your Meta app (one body parameter = URL).
-              </p>
-              <p>
-                <strong>Payment link base (WhatsApp):</strong>{" "}
-                <code className="bg-white px-1 rounded break-all">{waConfig.payment_link_base}</code>
-                <br />
-                <span className="text-slate-600">Example: </span>
-                <code className="bg-white px-1 rounded text-xs break-all">{waConfig.payment_link_example}</code>
-              </p>
-              <p>
-                Configure in <code className="bg-white px-1 rounded">fleet-api/.env</code>:{" "}
-                <code className="bg-white px-1 rounded">PAYMENT_PUBLIC_BASE_URL</code> (links only; use{" "}
-                <code className="bg-white px-1 rounded">https://your-aws-domain.com</code> after EC2 deploy). If unset,
-                falls back to <code className="bg-white px-1 rounded">PUBLIC_WEB_ORIGIN</code> (CORS / admin UI origin).
-              </p>
+              <p className="font-mono text-xs break-all">{waConfig.payment_link_example}</p>
             </div>
           )}
         </div>
@@ -183,62 +245,60 @@ export default function AdminPayments() {
       <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-end gap-3">
           <div className="flex-1">
-            <label className="block text-sm font-medium text-slate-700">Period label (optional)</label>
+            <label className="block text-sm font-medium text-slate-700">
+              Period label (optional — sheets also carry their own titles)
+            </label>
             <input
               className="mt-1 w-full border rounded-lg px-3 py-2 text-sm"
-              placeholder="e.g. March 2026 — Trip settlement"
+              placeholder="e.g. JUL - 26"
               value={periodLabel}
               onChange={(e) => setPeriodLabel(e.target.value)}
             />
           </div>
           <a
-            href="/samples/payments-sample.xlsx"
+            href="/samples/billing-format.xlsx"
             download
             className="inline-flex items-center justify-center rounded-lg border-2 border-btt-accent/40 bg-btt-accent/5 text-btt-navy font-medium px-4 py-2.5 text-sm hover:bg-btt-accent/10 min-h-[44px]"
           >
-            Download sample Excel
+            Download Billing Format sample
           </a>
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-2">Upload workbook (.xlsx / .xls)</label>
+          <label className="block text-sm font-medium text-slate-700 mb-2">
+            Upload Billing Format (.xlsx)
+          </label>
           <input
             type="file"
-            accept=".xlsx,.xls,.csv"
+            accept=".xlsx,.xls"
             onChange={onFile}
             className="block w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-btt-navy file:text-white file:text-sm"
           />
         </div>
 
         <div className="text-xs text-slate-600 border-t border-slate-100 pt-3 space-y-1">
-          <p className="font-medium text-slate-700">Expected columns (header row)</p>
+          <p className="font-medium text-slate-700">Workbook rules</p>
           <ul className="list-disc pl-5 space-y-0.5">
+            <li>All site sheets are processed (Omega, TEXAS, GE, Infy, …).</li>
             <li>
-              <strong>Vehicle</strong> — one of: Vehicle Registration, Registration, Reg No, Vehicle Number
+              Required per row: <strong>Vehicle No.</strong> (or Veh Reg No). WhatsApp uses{" "}
+              <strong>Mobile No.</strong>
             </li>
             <li>
-              <strong>Owner</strong> — Owner Name, Owner, Name, Driver Name
+              If <strong>Remarks</strong> contains HOLD → line stored as On Hold, WhatsApp skipped.
             </li>
-            <li>
-              <strong>Mobile</strong> — Mobile, Phone, Contact, WhatsApp (10 digits, or 91…); used for WhatsApp
-            </li>
-            <li>
-              <strong>Trip Count</strong> — Trip Count, Trips (optional)
-            </li>
-            <li>
-              <strong>Fuel Advance Rs</strong> — Fuel Advance, Fuel Advance Rs (optional)
-            </li>
-            <li>
-              <strong>Other Deductions Rs</strong> — Other Deductions, Deductions, EMI (optional)
-            </li>
-            <li>
-              <strong>Total Paid Rs</strong> — Total Paid, Total, Net, Payable
-            </li>
+            <li>Public pay page shows only non-empty fields; deductions / advances are highlighted.</li>
           </ul>
         </div>
 
-        {msg && <p className="text-sm text-green-800 bg-green-50 border border-green-200 rounded-lg px-3 py-2">{msg}</p>}
-        {err && <p className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{err}</p>}
+        {msg && (
+          <p className="text-sm text-green-800 bg-green-50 border border-green-200 rounded-lg px-3 py-2">
+            {msg}
+          </p>
+        )}
+        {err && (
+          <p className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{err}</p>
+        )}
       </div>
 
       <div className="grid lg:grid-cols-2 gap-6">
@@ -250,18 +310,25 @@ export default function AdminPayments() {
                 <button
                   type="button"
                   className="text-btt-accent font-medium hover:underline"
-                  onClick={() => loadLines(b.id)}
+                  onClick={() => {
+                    setStatusFilter("all");
+                    loadLines(b.id, "all");
+                  }}
                 >
                   #{b.id}
                 </button>
                 <span className="text-slate-600">
                   {b.period_label || b.original_filename} — {b.line_count} lines
                 </span>
+                <span className="text-[11px] text-slate-500">
+                  sent {b.sent_count ?? 0} · hold {b.hold_count ?? 0} · failed {b.failed_count ?? 0}
+                </span>
               </li>
             ))}
             {batches.length === 0 && <li className="text-slate-500">No batches yet.</li>}
           </ul>
         </div>
+
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h2 className="font-semibold text-btt-navy">Lines {batchId ? `#${batchId}` : ""}</h2>
@@ -274,44 +341,233 @@ export default function AdminPayments() {
               Export Excel
             </button>
           </div>
+
+          {counts && (
+            <div className="mb-3 flex flex-wrap gap-2 text-[11px] font-semibold">
+              <span className="rounded-full border px-2 py-0.5 bg-slate-50">All {counts.lines}</span>
+              <span className="rounded-full border px-2 py-0.5 bg-emerald-50 text-emerald-900">
+                Delivered {counts.sent}
+              </span>
+              <span className="rounded-full border px-2 py-0.5 bg-orange-50 text-orange-900">
+                Hold {counts.hold}
+              </span>
+              <span className="rounded-full border px-2 py-0.5 bg-red-50 text-red-800">
+                Failed {counts.failed}
+              </span>
+              <span className="rounded-full border px-2 py-0.5 bg-slate-100">
+                No mobile {counts.no_mobile}
+              </span>
+            </div>
+          )}
+
+          {batchId && (
+            <div className="mb-3 flex flex-wrap gap-1.5">
+              {STATUS_FILTERS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter(f.id);
+                    loadLines(batchId, f.id);
+                  }}
+                  className={`text-xs font-semibold rounded-lg px-2.5 py-1.5 border ${
+                    statusFilter === f.id
+                      ? "bg-btt-navy text-white border-btt-navy"
+                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className="overflow-x-auto -mx-1">
-            <table className="w-full text-xs min-w-[420px]">
+            <table className="w-full text-xs min-w-[640px]">
               <thead>
                 <tr className="text-left text-slate-500 border-b border-slate-100">
+                  <th className="pb-2 pr-2">Sheet</th>
                   <th className="pb-2 pr-2">Vehicle</th>
-                  <th className="pb-2 pr-2">Owner</th>
-                  <th className="pb-2 pr-2">Mobile</th>
-                  <th className="pb-2 pr-2">Total</th>
-                  <th className="pb-2 pr-2">WA sent</th>
-                  <th className="pb-2">Link</th>
+                  <th className="pb-2 pr-2">Beneficiary</th>
+                  <th className="pb-2 pr-2">Net</th>
+                  <th className="pb-2 pr-2">Status</th>
+                  <th className="pb-2">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {lines.map((l) => (
-                  <tr key={l.id} className="border-t border-slate-100">
-                    <td className="py-2 pr-2 font-mono whitespace-nowrap">{l.vehicle_registration}</td>
-                    <td className="py-2 pr-2 max-w-[7rem] truncate">{l.owner_name}</td>
-                    <td className="py-2 pr-2 font-mono text-[11px] whitespace-nowrap">{l.owner_mobile || "—"}</td>
-                    <td className="py-2 pr-2 whitespace-nowrap">₹{l.total_paid_rs}</td>
-                    <td className="py-2 pr-2">{l.whatsapp_sent_at ? "Yes" : "—"}</td>
-                    <td className="py-2">
-                      <a
-                        className="text-btt-accent font-medium hover:underline whitespace-nowrap"
-                        href={`${origin}/pay/${l.public_token}`}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        Open
-                      </a>
-                    </td>
-                  </tr>
-                ))}
+                {lines.map((l) => {
+                  const badge = statusBadge(l);
+                  return (
+                    <tr key={l.id} className="border-t border-slate-100 align-top">
+                      <td className="py-2 pr-2 max-w-[6rem] truncate">{l.sheet_name || "—"}</td>
+                      <td className="py-2 pr-2 font-mono whitespace-nowrap">{l.vehicle_registration}</td>
+                      <td className="py-2 pr-2 max-w-[8rem]">
+                        <div className="truncate font-medium">{l.owner_name || "—"}</div>
+                        <div className="font-mono text-[10px] text-slate-500">
+                          {l.owner_mobile || "no mobile"}
+                        </div>
+                      </td>
+                      <td className="py-2 pr-2 whitespace-nowrap">
+                        {l.total_paid_rs != null ? `₹${l.total_paid_rs}` : "—"}
+                      </td>
+                      <td className="py-2 pr-2">
+                        <span className={`inline-flex rounded-full border px-2 py-0.5 ${badge.className}`}>
+                          {badge.text}
+                        </span>
+                        {l.whatsapp_error && (
+                          <div className="mt-1 text-[10px] text-red-700 max-w-[9rem] truncate">
+                            {l.whatsapp_error}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2 space-x-2 whitespace-nowrap">
+                        <a
+                          className="text-btt-accent font-medium hover:underline"
+                          href={`${origin}/pay/${l.public_token}`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Open
+                        </a>
+                        <button
+                          type="button"
+                          className="text-btt-navy font-medium hover:underline"
+                          onClick={() => openEdit(l)}
+                        >
+                          Edit
+                        </button>
+                        {!l.is_hold && l.owner_mobile && l.whatsapp_status !== "sent" && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            className="text-btt-greenDark font-medium hover:underline disabled:opacity-40"
+                            onClick={() => resendWhatsApp(l)}
+                          >
+                            Send WA
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
           {!batchId && <p className="text-sm text-slate-500 mt-2">Select a batch to view lines.</p>}
+          {batchId && !lines.length && (
+            <p className="text-sm text-slate-500 mt-2">No lines for this filter.</p>
+          )}
         </div>
       </div>
+
+      {editLine && (
+        <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/40 p-3">
+          <div className="w-full max-w-lg rounded-2xl bg-white shadow-xl border border-slate-200 p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div>
+                <h3 className="text-lg font-bold text-btt-navy">Edit payment line</h3>
+                <p className="text-xs text-slate-500 font-mono mt-0.5">
+                  {editLine.sheet_name} · {editLine.vehicle_registration}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="text-slate-500 hover:text-slate-800 text-sm font-semibold"
+                onClick={() => setEditLine(null)}
+              >
+                Close
+              </button>
+            </div>
+
+            {editLine.is_hold && (
+              <p className="mb-3 text-xs font-semibold text-orange-900 bg-orange-50 border border-orange-200 rounded-lg px-3 py-2">
+                On HOLD — clear the word HOLD from remarks to unlock WhatsApp send.
+              </p>
+            )}
+
+            <form onSubmit={saveEdit} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">Beneficiary</label>
+                <input
+                  className="mt-1 w-full border rounded-lg px-3 py-2 text-sm"
+                  value={editForm.owner_name}
+                  onChange={(e) => setEditForm((f) => ({ ...f, owner_name: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">Mobile (WhatsApp)</label>
+                <input
+                  className="mt-1 w-full border rounded-lg px-3 py-2 text-sm font-mono"
+                  value={editForm.owner_mobile}
+                  onChange={(e) => setEditForm((f) => ({ ...f, owner_mobile: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">Remarks</label>
+                <textarea
+                  className="mt-1 w-full border rounded-lg px-3 py-2 text-sm"
+                  rows={3}
+                  value={editForm.remarks}
+                  onChange={(e) => setEditForm((f) => ({ ...f, remarks: e.target.value }))}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600">Net Payable</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    className="mt-1 w-full border rounded-lg px-3 py-2 text-sm"
+                    value={editForm.total_paid_rs}
+                    onChange={(e) => setEditForm((f) => ({ ...f, total_paid_rs: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600">Advance</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    className="mt-1 w-full border rounded-lg px-3 py-2 text-sm"
+                    value={editForm.fuel_advance_rs}
+                    onChange={(e) => setEditForm((f) => ({ ...f, fuel_advance_rs: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-2">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="rounded-lg bg-btt-navy text-white px-4 py-2 text-sm font-semibold disabled:opacity-50"
+                >
+                  Save
+                </button>
+                <a
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-btt-navy"
+                  href={`${origin}/pay/${editLine.public_token}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Preview link
+                </a>
+                <button
+                  type="button"
+                  disabled={
+                    busy ||
+                    editLine.is_hold ||
+                    /\bhold\b/i.test(editForm.remarks || "") ||
+                    !editForm.owner_mobile
+                  }
+                  onClick={() => resendWhatsApp(editLine)}
+                  className="rounded-lg bg-btt-accent text-white px-4 py-2 text-sm font-semibold disabled:opacity-40"
+                >
+                  Send WhatsApp
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

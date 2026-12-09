@@ -362,6 +362,7 @@ CREATE TABLE payment_batches (
 CREATE TABLE payment_lines (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   batch_id BIGINT UNSIGNED NOT NULL,
+  sheet_name VARCHAR(128) NULL,
   vehicle_registration VARCHAR(32) NOT NULL,
   owner_name VARCHAR(255) NULL,
   owner_mobile VARCHAR(64) NULL,
@@ -372,10 +373,23 @@ CREATE TABLE payment_lines (
   public_token CHAR(36) NOT NULL,
   owner_viewed_at DATETIME NULL,
   whatsapp_sent_at DATETIME NULL,
+  whatsapp_status ENUM(
+    'pending',
+    'sent',
+    'failed',
+    'skipped_hold',
+    'skipped_no_mobile'
+  ) NOT NULL DEFAULT 'pending',
+  whatsapp_error VARCHAR(512) NULL,
   raw_row JSON NULL,
+  remarks TEXT NULL,
+  is_hold TINYINT(1) NOT NULL DEFAULT 0,
+  line_details JSON NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_pay_token (public_token),
   KEY ix_pay_line_batch (batch_id),
+  KEY ix_pay_line_hold (is_hold),
+  KEY ix_pay_line_wa_status (whatsapp_status),
   CONSTRAINT fk_pay_line_batch FOREIGN KEY (batch_id) REFERENCES payment_batches (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
