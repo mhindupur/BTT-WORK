@@ -786,19 +786,10 @@ export default function SmVehicles() {
               onSubmit={create}
               className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4 shadow-sm min-w-0 w-full h-full"
             >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <h2 className="text-lg font-bold text-btt-navy">New vehicle</h2>
-                <button
-                  type="button"
-                  className="text-xs font-semibold text-btt-navy underline"
-                  onClick={() => setSidebarCollapsed((v) => !v)}
-                >
-                  Toggle left menu
-                </button>
-              </div>
+              <h2 className="text-lg font-bold text-btt-navy">New vehicle</h2>
               <p className="text-sm text-slate-600">
-                Step 1: vehicle details. After save, upload documents and expiry dates. Menu is collapsed to
-                give more room for the RC preview — expand anytime.
+                Step 1: vehicle details. After save, upload documents and expiry dates. Drag the divider to
+                resize the RC preview.
               </p>
               <RcBookUploadField value={form} onChange={setFormAndRemember} onShowPreview={setDocPreview} />
               <Field label="Vehicle number (Reg No) *">

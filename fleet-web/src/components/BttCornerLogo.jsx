@@ -21,14 +21,12 @@ export default function BttCornerLogo({ className = "" }) {
       title="BTT"
       onContextMenu={blockMenu}
     >
-      <div className="pointer-events-auto rounded-lg bg-white/90 backdrop-blur-sm border border-slate-200/80 px-2 py-1.5 shadow-sm">
-        <img
-          src={bttLogo}
-          alt="BTT"
-          draggable={false}
-          className="h-8 sm:h-10 w-auto object-contain select-none"
-        />
-      </div>
+      <img
+        src={bttLogo}
+        alt="BTT"
+        draggable={false}
+        className="pointer-events-auto h-9 sm:h-11 w-auto object-contain select-none drop-shadow-sm bg-transparent"
+      />
     </div>
   );
 }

@@ -420,16 +420,7 @@ export default function AdminVehicles() {
                 onSubmit={create}
                 className="bg-white p-4 rounded-xl border border-slate-200 space-y-4 shadow-sm min-w-0 h-full"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-sm font-semibold text-btt-navy">New vehicle</div>
-                  <button
-                    type="button"
-                    className="text-xs font-semibold text-btt-navy underline"
-                    onClick={() => setSidebarCollapsed((v) => !v)}
-                  >
-                    Toggle left menu
-                  </button>
-                </div>
+                <div className="text-sm font-semibold text-btt-navy">New vehicle</div>
                 <p className="text-sm text-slate-600">
                   Vehicle number in CAPS with no hyphen, e.g.{" "}
                   <span className="font-mono font-semibold">KA01MM1234</span>. Drag the divider to resize
