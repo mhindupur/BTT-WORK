@@ -146,25 +146,50 @@ r.post("/", async (req, res) => {
 
 r.patch("/:id", async (req, res) => {
   const existing = await queryOne(
-    "SELECT id FROM users WHERE id = ? AND role = 'account_manager'",
+    "SELECT id, email FROM users WHERE id = ? AND role = 'account_manager'",
     [req.params.id]
   );
   if (!existing) return res.status(404).json({ error: "Not found" });
 
-  const { full_name, phone, is_active, client_ids } = req.body || {};
+  const { email, full_name, phone, is_active, client_ids } = req.body || {};
   let phoneNorm = null;
   if (phone != null) {
     phoneNorm = normalizePhone10(phone);
     if (phoneNorm && phoneNorm.error) return res.status(400).json({ error: phoneNorm.error });
   }
-  if (full_name != null || phone != null || is_active != null) {
+
+  let nextEmail = null;
+  if (email != null) {
+    nextEmail = String(email).trim().toLowerCase();
+    if (!nextEmail) return res.status(400).json({ error: "email required" });
+    if (nextEmail !== String(existing.email || "").toLowerCase()) {
+      const clash = await queryOne(
+        "SELECT id, role, full_name, is_active FROM users WHERE email = ? AND id <> ?",
+        [nextEmail, existing.id]
+      );
+      if (clash) {
+        return res.status(409).json({
+          error: `Email ${nextEmail} is already used by a ${clash.role} login (${
+            clash.full_name || "user"
+          }, id ${clash.id}). Use a different email.`,
+          existing_user_id: clash.id,
+          existing_role: clash.role,
+          is_active: clash.is_active,
+        });
+      }
+    }
+  }
+
+  if (nextEmail != null || full_name != null || phone != null || is_active != null) {
     await execute(
       `UPDATE users SET
+        email = COALESCE(?, email),
         full_name = COALESCE(?, full_name),
         phone = CASE WHEN ? THEN ? ELSE phone END,
         is_active = COALESCE(?, is_active)
        WHERE id = ?`,
       [
+        nextEmail,
         full_name ?? null,
         phone != null ? 1 : 0,
         phone != null ? phoneNorm : null,

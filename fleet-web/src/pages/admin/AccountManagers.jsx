@@ -135,13 +135,20 @@ export default function AdminAccountManagers() {
         setErr("Account manager phone must be exactly 10 digits");
         return;
       }
+      const email = String(editing.email || "").trim().toLowerCase();
+      if (!email) {
+        setErr("Email is required");
+        return;
+      }
       await api.patch(`/account-managers/${editing.id}`, {
+        email,
         full_name: editing.full_name,
         phone: phone || null,
         is_active: editing.is_active !== false,
         client_ids: editing.client_ids.map(Number),
       });
       setEditing(null);
+      setMsg("Account manager updated.");
       load();
     } catch (ex) {
       setErr(ex.response?.data?.error || ex.message);
@@ -408,13 +415,28 @@ export default function AdminAccountManagers() {
             className="bg-white rounded-xl border shadow-xl max-w-lg w-full p-6 grid gap-3"
           >
             <h2 className="text-lg font-bold text-btt-navy">Edit account manager</h2>
-            <p className="text-xs text-slate-500 -mt-1">{editing.email}</p>
-            <input
-              className="border rounded-lg px-3 py-2"
-              value={editing.full_name}
-              onChange={(e) => setEditing({ ...editing, full_name: e.target.value })}
-              required
-            />
+            <label className="block text-sm font-medium text-slate-700">
+              Full name *
+              <input
+                className="mt-1 w-full border rounded-lg px-3 py-2"
+                value={editing.full_name}
+                onChange={(e) => setEditing({ ...editing, full_name: e.target.value })}
+                required
+              />
+            </label>
+            <label className="block text-sm font-medium text-slate-700">
+              Email (login) *
+              <input
+                className="mt-1 w-full border rounded-lg px-3 py-2"
+                type="email"
+                value={editing.email}
+                onChange={(e) => setEditing({ ...editing, email: e.target.value })}
+                required
+              />
+            </label>
+            <p className="text-xs text-slate-500 -mt-1">
+              Changing email updates the Account Manager login ID. It must be unique across all users.
+            </p>
             <PhoneInput
               className="border rounded-lg px-3 py-2"
               value={editing.phone}
