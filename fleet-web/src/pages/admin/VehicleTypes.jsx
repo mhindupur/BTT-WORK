@@ -235,7 +235,7 @@ export default function AdminVehicleTypes() {
                       Passengers
                     </button>
                     <button type="button" className="text-slate-700 font-medium hover:underline" onClick={() => toggleActive(r)}>
-                      {active ? "Set inactive" : "Set active"}
+                      {active ? "Deactivate" : "Activate"}
                     </button>
                     <button type="button" className="text-red-700 font-medium hover:underline" onClick={() => remove(r)}>
                       Delete

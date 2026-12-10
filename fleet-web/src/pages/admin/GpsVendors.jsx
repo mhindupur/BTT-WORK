@@ -206,7 +206,7 @@ export default function AdminGpsVendors() {
                         className="text-slate-700 font-medium hover:underline"
                         onClick={() => toggleActive(r)}
                       >
-                        {active ? "Set inactive" : "Set active"}
+                        {active ? "Deactivate" : "Activate"}
                       </button>
                       <button
                         type="button"
