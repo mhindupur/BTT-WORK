@@ -18,16 +18,17 @@ function parsePassengerCount(raw) {
   return Math.trunc(n);
 }
 
-/** Ensure known defaults exist (safe to call repeatedly). Uniqueness is name + passengers. */
+/**
+ * Seed built-in vehicle types only on an empty table.
+ * Avoid re-inserting defaults after admins rename/edit rows (same bug class as GPS vendors).
+ */
 export async function ensureDefaultVehicleTypes() {
+  const count = await queryOne("SELECT COUNT(*) AS c FROM vehicle_types");
+  if (Number(count?.c || 0) > 0) return;
   for (const [name, code, pax, sort] of DEFAULT_TYPES) {
     await execute(
-      `INSERT INTO vehicle_types (name, code, passenger_count, sort_order)
-       SELECT ?, ?, ?, ? FROM DUAL
-       WHERE NOT EXISTS (
-         SELECT 1 FROM vehicle_types WHERE name = ? AND passenger_count = ?
-       )`,
-      [name, code, pax, sort, name, pax]
+      "INSERT INTO vehicle_types (name, code, passenger_count, sort_order, is_active) VALUES (?,?,?,?,1)",
+      [name, code, pax, sort]
     );
   }
 }

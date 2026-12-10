@@ -13,13 +13,18 @@ const DEFAULT_VENDORS = [
   ["Other", "OTHER", 900],
 ];
 
+/**
+ * Seed built-in GPS vendors only on an empty table.
+ * Do NOT re-insert by name on every GET — renaming a default (e.g. Fleetx)
+ * would otherwise look like "edit created a new row" on the next list reload.
+ */
 export async function ensureDefaultGpsVendors() {
+  const count = await queryOne("SELECT COUNT(*) AS c FROM gps_vendors");
+  if (Number(count?.c || 0) > 0) return;
   for (const [name, code, sort] of DEFAULT_VENDORS) {
     await execute(
-      `INSERT INTO gps_vendors (name, code, sort_order)
-       SELECT ?, ?, ? FROM DUAL
-       WHERE NOT EXISTS (SELECT 1 FROM gps_vendors WHERE name = ?)`,
-      [name, code, sort, name]
+      "INSERT INTO gps_vendors (name, code, sort_order, is_active) VALUES (?,?,?,1)",
+      [name, code, sort]
     );
   }
 }
