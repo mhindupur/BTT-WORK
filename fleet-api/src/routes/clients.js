@@ -10,8 +10,9 @@ const r = Router();
 r.use(requireAuth, requireAdmin);
 
 const CLIENT_COLS = `c.id, c.name, c.site_code, c.email, c.phone, c.address, c.latitude, c.longitude,
-  c.start_date, c.vendor_type, c.sla_max_age_years, c.is_active, c.created_at,
+  c.start_date, c.vendor_type, c.sla_max_age_years, c.is_active, c.inactive_date, c.created_at,
   TIMESTAMPDIFF(YEAR, c.start_date, CURDATE()) AS site_age_years,
+  TIMESTAMPDIFF(MONTH, c.start_date, CURDATE()) AS site_age_months,
   (SELECT GROUP_CONCAT(u.full_name ORDER BY u.full_name SEPARATOR ', ')
      FROM client_account_managers cam
      JOIN users u ON u.id = cam.user_id
@@ -42,6 +43,7 @@ function pickClientFields(body, existing = {}) {
     vendor_type: existing.vendor_type ?? null,
     sla_max_age_years: existing.sla_max_age_years ?? null,
     is_active: existing.is_active == null ? 1 : existing.is_active ? 1 : 0,
+    inactive_date: existing.inactive_date ?? null,
   };
   if (Object.prototype.hasOwnProperty.call(body, "name")) {
     out.name = body.name ? String(body.name).trim() : null;
@@ -78,7 +80,36 @@ function pickClientFields(body, existing = {}) {
   if (Object.prototype.hasOwnProperty.call(body, "is_active")) {
     out.is_active = body.is_active === false || body.is_active === 0 || body.is_active === "0" ? 0 : 1;
   }
+  if (Object.prototype.hasOwnProperty.call(body, "inactive_date")) {
+    const v = body.inactive_date;
+    out.inactive_date = v === "" || v == null ? null : String(v).slice(0, 10);
+  }
+  // Active sites must not keep an inactive date; inactive sites require one.
+  if (out.is_active) {
+    out.inactive_date = null;
+  } else if (
+    Object.prototype.hasOwnProperty.call(body, "is_active") ||
+    Object.prototype.hasOwnProperty.call(body, "inactive_date")
+  ) {
+    if (!out.inactive_date) {
+      // default to today when deactivating without an explicit date
+      out.inactive_date = new Date().toISOString().slice(0, 10);
+    }
+  }
   return out;
+}
+
+function assertInactiveDateRules(f) {
+  if (!f.is_active && !f.inactive_date) {
+    return { error: "inactive_date required when site is inactive", status: 400 };
+  }
+  if (f.inactive_date && !/^\d{4}-\d{2}-\d{2}$/.test(String(f.inactive_date))) {
+    return { error: "inactive_date must be YYYY-MM-DD", status: 400 };
+  }
+  if (f.start_date && f.inactive_date && String(f.inactive_date) < String(f.start_date).slice(0, 10)) {
+    return { error: "inactive_date cannot be before site start_date", status: 400 };
+  }
+  return null;
 }
 
 function parseAmUserIds(body) {
@@ -246,9 +277,13 @@ r.post("/", async (req, res) => {
   if (f.sla_max_age_years == null) f.sla_max_age_years = DEFAULT_SLA_MAX_AGE_YEARS;
   else f.sla_max_age_years = clampSlaYears(f.sla_max_age_years, DEFAULT_SLA_MAX_AGE_YEARS);
 
+  const inactiveErr = assertInactiveDateRules(f);
+  if (inactiveErr) return res.status(inactiveErr.status).json({ error: inactiveErr.error });
+
+  const isActive = f.is_active === 0 || f.is_active === false ? 0 : 1;
   const result = await execute(
-    `INSERT INTO clients (name, site_code, email, phone, address, latitude, longitude, start_date, vendor_type, sla_max_age_years, is_active)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO clients (name, site_code, email, phone, address, latitude, longitude, start_date, vendor_type, sla_max_age_years, is_active, inactive_date)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       f.name,
       f.site_code,
@@ -260,7 +295,8 @@ r.post("/", async (req, res) => {
       f.start_date,
       f.vendor_type,
       f.sla_max_age_years,
-      f.is_active === 0 || f.is_active === false ? 0 : 1,
+      isActive,
+      isActive ? null : f.inactive_date,
     ]
   );
   const clientId = result.insertId;
@@ -319,9 +355,28 @@ r.patch("/:id", async (req, res) => {
     if (amErr) return res.status(amErr.status).json({ error: amErr.error });
   }
 
+  const nextActive = Object.prototype.hasOwnProperty.call(body, "is_active")
+    ? f.is_active
+    : existing.is_active == null
+      ? 1
+      : existing.is_active
+        ? 1
+        : 0;
+  f.is_active = nextActive;
+  if (nextActive) {
+    f.inactive_date = null;
+  } else if (!Object.prototype.hasOwnProperty.call(body, "inactive_date") && existing.inactive_date) {
+    f.inactive_date = String(existing.inactive_date).slice(0, 10);
+  } else if (!f.inactive_date) {
+    f.inactive_date = new Date().toISOString().slice(0, 10);
+  }
+
+  const inactiveErr = assertInactiveDateRules(f);
+  if (inactiveErr) return res.status(inactiveErr.status).json({ error: inactiveErr.error });
+
   await execute(
     `UPDATE clients SET name=?, site_code=?, email=?, phone=?, address=?, latitude=?, longitude=?,
-      start_date=?, vendor_type=?, sla_max_age_years=?, is_active=? WHERE id=?`,
+      start_date=?, vendor_type=?, sla_max_age_years=?, is_active=?, inactive_date=? WHERE id=?`,
     [
       f.name,
       f.site_code,
@@ -336,13 +391,8 @@ r.patch("/:id", async (req, res) => {
         f.sla_max_age_years ?? existing.sla_max_age_years,
         DEFAULT_SLA_MAX_AGE_YEARS
       ),
-      Object.prototype.hasOwnProperty.call(body, "is_active")
-        ? f.is_active
-        : existing.is_active == null
-          ? 1
-          : existing.is_active
-            ? 1
-            : 0,
+      nextActive,
+      nextActive ? null : f.inactive_date,
       existing.id,
     ]
   );

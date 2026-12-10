@@ -19,6 +19,7 @@ const emptyForm = () => ({
   vendor_type: "",
   sla_max_age_years: "1",
   is_active: true,
+  inactive_date: "",
   account_manager_user_id: "",
   sm_full_name: "",
   sm_email: "",
@@ -27,8 +28,33 @@ const emptyForm = () => ({
   sm_location_label: "",
 });
 
+function todayIso() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** Site age from start_date to today (years + months). */
+function formatSiteAge(startDate) {
+  if (!startDate) return "—";
+  const start = new Date(`${String(startDate).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(start.getTime())) return "—";
+  const now = new Date();
+  if (start > now) return "0 mo";
+  let years = now.getFullYear() - start.getFullYear();
+  let months = now.getMonth() - start.getMonth();
+  if (now.getDate() < start.getDate()) months -= 1;
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+  if (years <= 0 && months <= 0) return "0 mo";
+  if (years <= 0) return `${months} mo`;
+  if (months <= 0) return `${years} yr${years === 1 ? "" : "s"}`;
+  return `${years} yr${years === 1 ? "" : "s"} ${months} mo`;
+}
+
 function fromRow(c) {
   const hasSm = Boolean(c.site_manager_id);
+  const active = !(c.is_active === 0 || c.is_active === false);
   return {
     id: c.id,
     name: c.name || "",
@@ -41,7 +67,8 @@ function fromRow(c) {
     start_date: c.start_date ? String(c.start_date).slice(0, 10) : "",
     vendor_type: c.vendor_type || "",
     sla_max_age_years: c.sla_max_age_years != null ? String(c.sla_max_age_years) : "1",
-    is_active: !(c.is_active === 0 || c.is_active === false),
+    is_active: active,
+    inactive_date: c.inactive_date ? String(c.inactive_date).slice(0, 10) : "",
     account_manager_user_id:
       Array.isArray(c.account_manager_user_ids) && c.account_manager_user_ids[0]
         ? String(c.account_manager_user_ids[0])
@@ -57,6 +84,7 @@ function fromRow(c) {
 }
 
 function sitePayload(form, { includeSmPassword = true } = {}) {
+  const isActive = form.is_active !== false;
   const payload = {
     name: form.name,
     site_code: form.site_code,
@@ -73,7 +101,8 @@ function sitePayload(form, { includeSmPassword = true } = {}) {
       if (!Number.isFinite(n) || n < 1) return 1;
       return Math.min(Math.trunc(n), 25);
     })(),
-    is_active: form.is_active !== false,
+    is_active: isActive,
+    inactive_date: isActive ? null : form.inactive_date || todayIso(),
     account_manager_user_id:
       form.account_manager_user_id === "" ? null : Number(form.account_manager_user_id),
     site_manager: {
@@ -99,6 +128,8 @@ export default function AdminClients() {
   const [msg, setMsg] = useState("");
   const [search, setSearch] = useState("");
   const [vendorFilter, setVendorFilter] = useState("");
+  const [deactivateTarget, setDeactivateTarget] = useState(null);
+  const [deactivateDate, setDeactivateDate] = useState(todayIso());
 
   async function load() {
     const [c, am] = await Promise.all([api.get("/clients"), api.get("/account-managers")]);
@@ -143,13 +174,44 @@ export default function AdminClients() {
         { header: "Email", value: (r) => r.email || "" },
         { header: "Phone", value: (r) => r.phone || "" },
         { header: "Vendor type", value: (r) => r.vendor_type || "" },
+        { header: "Start date", value: (r) => (r.start_date ? String(r.start_date).slice(0, 10) : "") },
+        { header: "Site age", value: (r) => formatSiteAge(r.start_date) },
         { header: "SLA max age (yrs)", value: (r) => r.sla_max_age_years ?? "" },
+        {
+          header: "Status",
+          value: (r) => (!(r.is_active === 0 || r.is_active === false) ? "Active" : "Inactive"),
+        },
+        {
+          header: "Inactive date",
+          value: (r) => (r.inactive_date ? String(r.inactive_date).slice(0, 10) : ""),
+        },
         { header: "Site manager", value: (r) => r.site_manager_name || "" },
         { header: "Site manager email", value: (r) => r.site_manager_email || "" },
         { header: "Account manager", value: (r) => r.account_manager_names || "" },
         { header: "Address", value: (r) => r.address || "" },
       ],
     });
+  }
+
+  async function confirmDeactivate(e) {
+    e.preventDefault();
+    if (!deactivateTarget) return;
+    if (!deactivateDate) {
+      setErr("Inactive date is required");
+      return;
+    }
+    setErr("");
+    try {
+      await api.patch(`/clients/${deactivateTarget.id}`, {
+        is_active: false,
+        inactive_date: deactivateDate,
+      });
+      setMsg(`Site ${deactivateTarget.name} marked inactive from ${deactivateDate}.`);
+      setDeactivateTarget(null);
+      load();
+    } catch (ex) {
+      setErr(ex.response?.data?.error || ex.message);
+    }
   }
 
   async function create(e) {
@@ -166,6 +228,10 @@ export default function AdminClients() {
     }
     if (!form.sm_password || form.sm_password.length < 6) {
       setErr("Site manager password is required (min 6 characters)");
+      return;
+    }
+    if (form.is_active === false && !form.inactive_date) {
+      setErr("Inactive date is required when site is not active");
       return;
     }
     try {
@@ -196,6 +262,10 @@ export default function AdminClients() {
     const creatingSm = Boolean(editing._creatingSm);
     if (creatingSm && (!editing.sm_password || editing.sm_password.length < 6)) {
       setErr("Site manager password is required (min 6 characters) when adding a site manager");
+      return;
+    }
+    if (editing.is_active === false && !editing.inactive_date) {
+      setErr("Inactive date is required when site is not active");
       return;
     }
     try {
@@ -340,10 +410,35 @@ export default function AdminClients() {
           type="checkbox"
           className="rounded border-slate-300"
           checked={value.is_active !== false}
-          onChange={(e) => setValue({ ...value, is_active: e.target.checked })}
+          onChange={(e) => {
+            const active = e.target.checked;
+            setValue({
+              ...value,
+              is_active: active,
+              inactive_date: active ? "" : value.inactive_date || todayIso(),
+            });
+          }}
         />
         Site active
       </label>
+      {value.is_active === false && (
+        <label className="block md:col-span-2">
+          <span className="text-xs font-semibold text-slate-600">
+            Inactive date (effective date) *
+          </span>
+          <input
+            className="mt-1 w-full max-w-xs border rounded-lg px-3 py-2"
+            type="date"
+            required
+            min={value.start_date || undefined}
+            value={value.inactive_date || ""}
+            onChange={(e) => setValue({ ...value, inactive_date: e.target.value })}
+          />
+          <span className="mt-1 block text-xs text-slate-500">
+            Date from which this site is considered inactive.
+          </span>
+        </label>
+      )}
 
       <div className="md:col-span-2 border-t border-slate-100 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
         Site manager (created with this site)
@@ -481,6 +576,8 @@ export default function AdminClients() {
             <tr>
               <th className="text-left p-3">Site</th>
               <th className="text-left p-3">Code</th>
+              <th className="text-left p-3">Start date</th>
+              <th className="text-left p-3">Site age</th>
               <th className="text-left p-3">Site manager</th>
               <th className="text-left p-3">Account manager</th>
               <th className="text-left p-3">SLA</th>
@@ -491,10 +588,16 @@ export default function AdminClients() {
           <tbody>
             {filteredRows.map((c) => {
               const active = !(c.is_active === 0 || c.is_active === false);
+              const start = c.start_date ? String(c.start_date).slice(0, 10) : "";
+              const inactive = c.inactive_date ? String(c.inactive_date).slice(0, 10) : "";
               return (
               <tr key={c.id} className={`border-t border-slate-100 ${active ? "" : "bg-slate-50 opacity-80"}`}>
                 <td className="p-3 font-medium">{c.name}</td>
                 <td className="p-3 font-mono">{c.site_code || "—"}</td>
+                <td className="p-3 whitespace-nowrap text-slate-700">{start || "—"}</td>
+                <td className="p-3 whitespace-nowrap font-semibold text-btt-navy">
+                  {formatSiteAge(c.start_date)}
+                </td>
                 <td className="p-3">
                   {c.site_manager_name || "—"}
                   {c.site_manager_email ? (
@@ -511,6 +614,9 @@ export default function AdminClients() {
                   >
                     {active ? "Active" : "Inactive"}
                   </span>
+                  {!active && inactive ? (
+                    <div className="mt-1 text-[11px] text-slate-500">from {inactive}</div>
+                  ) : null}
                 </td>
                 <td className="p-3 whitespace-nowrap space-x-3">
                   <button
@@ -520,29 +626,46 @@ export default function AdminClients() {
                   >
                     Edit
                   </button>
-                  <button
-                    type="button"
-                    className="text-amber-800 font-medium hover:underline"
-                    onClick={async () => {
-                      setErr("");
-                      try {
-                        await api.patch(`/clients/${c.id}`, { is_active: !active });
-                        setMsg(`Site ${c.name} marked ${active ? "inactive" : "active"}.`);
-                        load();
-                      } catch (ex) {
-                        setErr(ex.response?.data?.error || ex.message);
-                      }
-                    }}
-                  >
-                    {active ? "Deactivate" : "Activate"}
-                  </button>
+                  {active ? (
+                    <button
+                      type="button"
+                      className="text-amber-800 font-medium hover:underline"
+                      onClick={() => {
+                        setErr("");
+                        setDeactivateTarget(c);
+                        setDeactivateDate(todayIso());
+                      }}
+                    >
+                      Deactivate
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="text-amber-800 font-medium hover:underline"
+                      onClick={async () => {
+                        setErr("");
+                        try {
+                          await api.patch(`/clients/${c.id}`, {
+                            is_active: true,
+                            inactive_date: null,
+                          });
+                          setMsg(`Site ${c.name} marked active.`);
+                          load();
+                        } catch (ex) {
+                          setErr(ex.response?.data?.error || ex.message);
+                        }
+                      }}
+                    >
+                      Activate
+                    </button>
+                  )}
                 </td>
               </tr>
             );
             })}
             {!filteredRows.length && (
               <tr>
-                <td colSpan={7} className="p-4 text-slate-500">
+                <td colSpan={9} className="p-4 text-slate-500">
                   {rows.length
                     ? "No sites match your filter."
                     : (
@@ -556,6 +679,47 @@ export default function AdminClients() {
           </tbody>
         </table>
       </div>
+
+      {deactivateTarget && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
+          <form
+            onSubmit={confirmDeactivate}
+            className="bg-white rounded-xl border shadow-xl max-w-md w-full p-6 space-y-4"
+          >
+            <h2 className="text-lg font-bold text-btt-navy">Deactivate site</h2>
+            <p className="text-sm text-slate-600">
+              Mark <strong>{deactivateTarget.name}</strong> inactive and set the effective inactive date.
+            </p>
+            <label className="block">
+              <span className="text-xs font-semibold text-slate-600">Inactive date *</span>
+              <input
+                className="mt-1 w-full border rounded-lg px-3 py-2"
+                type="date"
+                required
+                min={
+                  deactivateTarget.start_date
+                    ? String(deactivateTarget.start_date).slice(0, 10)
+                    : undefined
+                }
+                value={deactivateDate}
+                onChange={(e) => setDeactivateDate(e.target.value)}
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                className="px-4 py-2 rounded-lg border"
+                onClick={() => setDeactivateTarget(null)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-lg bg-amber-700 text-white font-semibold">
+                Confirm deactivate
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {editing && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">

@@ -25,6 +25,7 @@ import ifsc, { ifscProviderStatus } from "./routes/ifsc.js";
 import { startExpiryReminderScheduler } from "./services/expiryReminders.js";
 import { ensureVehicleSchema } from "./ensureVehicleSchema.js";
 import { ensurePaymentSchema } from "./ensurePaymentSchema.js";
+import { ensureClientSchema } from "./ensureClientSchema.js";
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
@@ -91,6 +92,7 @@ async function boot() {
   try {
     await ensureVehicleSchema();
     await ensurePaymentSchema();
+    await ensureClientSchema();
   } catch (e) {
     console.error("[schema] ensure schema failed:", e.message || e);
     process.exit(1);
