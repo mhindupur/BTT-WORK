@@ -148,6 +148,16 @@ export default function PublicPayment() {
         )}
 
         <div className="rounded-2xl border border-sky-100 bg-white shadow-brand overflow-hidden">
+          {data.sheet_name && (
+            <div className="bg-btt-navy px-4 py-3 border-b border-white/10">
+              <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-300">
+                Company / Site
+              </div>
+              <div className="mt-0.5 text-lg sm:text-xl font-extrabold tracking-wide text-white">
+                {data.sheet_name}
+              </div>
+            </div>
+          )}
           <div className="bg-btt-hero text-white px-4 py-4">
             <div className="text-[11px] font-bold uppercase tracking-wider opacity-85">Payment advice</div>
             <div className="mt-1 font-mono text-2xl font-extrabold tracking-wide">
@@ -155,11 +165,6 @@ export default function PublicPayment() {
             </div>
             <div className="mt-1 text-sm font-semibold">{data.owner_name || "—"}</div>
             <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold">
-              {data.sheet_name && (
-                <span className="rounded-full border border-white/25 bg-white/15 px-2.5 py-1">
-                  {data.sheet_name}
-                </span>
-              )}
               {data.period_label && (
                 <span className="rounded-full border border-white/25 bg-white/15 px-2.5 py-1">
                   {data.period_label}
