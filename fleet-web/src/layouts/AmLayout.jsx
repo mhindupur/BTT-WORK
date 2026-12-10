@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import BrandMark from "../components/BrandMark";
+import BttCornerLogo from "../components/BttCornerLogo";
 import { useAuth } from "../authContext";
 
 const iconCls = "w-[18px] h-[18px] shrink-0 opacity-90";
@@ -111,7 +112,8 @@ export default function AmLayout() {
           </button>
         </div>
       </aside>
-      <main className="flex-1 p-4 sm:p-6 overflow-auto min-h-0 min-w-0 bg-btt-soft">
+      <main className="relative flex-1 p-4 sm:p-6 pt-14 sm:pt-16 overflow-auto min-h-0 min-w-0 bg-btt-soft">
+        <BttCornerLogo />
         <Outlet />
       </main>
     </div>

@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from "react-router-dom";
 import BrandMark from "../components/BrandMark";
+import BttCornerLogo from "../components/BttCornerLogo";
 import { useAuth } from "../authContext";
 import { LayoutChromeProvider, useLayoutChrome } from "../layoutChrome";
 
@@ -144,7 +145,8 @@ function SmShell() {
           </button>
         </div>
       </aside>
-      <main className="flex-1 p-4 sm:p-5 md:p-6 overflow-x-hidden overflow-y-auto min-w-0 min-h-0 w-full max-w-[100vw]">
+      <main className="relative flex-1 p-4 sm:p-5 md:p-6 pt-14 sm:pt-16 overflow-x-hidden overflow-y-auto min-w-0 min-h-0 w-full max-w-[100vw]">
+        <BttCornerLogo />
         <Outlet />
       </main>
     </div>
