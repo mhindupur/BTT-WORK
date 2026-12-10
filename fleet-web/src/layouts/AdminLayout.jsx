@@ -247,9 +247,13 @@ function AdminShell() {
           </button>
         </div>
       </aside>
-      <main className="relative flex-1 p-4 sm:p-6 pt-14 sm:pt-16 overflow-auto min-h-0 min-w-0 bg-btt-soft">
-        <BttCornerLogo />
-        <Outlet />
+      <main className="flex-1 min-h-0 min-w-0 overflow-auto bg-btt-soft">
+        <div className="sticky top-0 z-30 flex justify-end items-center px-4 sm:px-6 py-2 min-h-[3.25rem] bg-btt-soft/95 backdrop-blur-sm">
+          <BttCornerLogo />
+        </div>
+        <div className="px-4 sm:px-6 pb-6">
+          <Outlet />
+        </div>
       </main>
     </div>
   );

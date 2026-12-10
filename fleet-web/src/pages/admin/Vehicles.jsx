@@ -60,6 +60,8 @@ export default function AdminVehicles() {
   const [vehicleTypes, setVehicleTypes] = useState([]);
   const [gpsVendors, setGpsVendors] = useState([]);
   const [analytics, setAnalytics] = useState(null);
+  /** Compliance donuts hidden by default — vehicle list is primary. */
+  const [showCompliance, setShowCompliance] = useState(false);
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState(() => {
     const q = searchParams.get("q") || searchParams.get("search") || searchParams.get("reg") || "";
@@ -345,7 +347,7 @@ export default function AdminVehicles() {
   return (
     <div>
       <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-        <div>
+        <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-bold text-btt-navy">Vehicles</h1>
           <p className="text-sm text-slate-600 mt-1">
             All vehicles are listed below. Site managers normally submit vehicles for review — use{" "}
@@ -355,61 +357,40 @@ export default function AdminVehicles() {
             . Use <strong>Add vehicle</strong> only when admin needs to add one.
           </p>
         </div>
-        <button
-          type="button"
-          className={`shrink-0 rounded-lg px-4 py-2 text-sm font-medium ${
-            showAdd ? "border border-slate-300 bg-white text-slate-700" : "bg-btt-navy text-white"
-          }`}
-          onClick={() => {
-            setShowAdd((v) => {
-              const next = !v;
-              setSidebarCollapsed(next);
-              if (!next) {
-                setForm(emptyForm());
-                setDocPreview(null);
-              } else {
-                setDocPreview(null);
-              }
-              return next;
-            });
-            setFormErr("");
-          }}
-          aria-expanded={showAdd}
-        >
-          {showAdd ? "Hide add form" : "Add vehicle"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            onClick={() => setShowCompliance((v) => !v)}
+            aria-expanded={showCompliance}
+          >
+            {showCompliance ? "Hide compliance dashboard" : "Show compliance dashboard"}
+          </button>
+          <button
+            type="button"
+            className={`rounded-lg px-4 py-2 text-sm font-medium ${
+              showAdd ? "border border-slate-300 bg-white text-slate-700" : "bg-btt-navy text-white"
+            }`}
+            onClick={() => {
+              setShowAdd((v) => {
+                const next = !v;
+                setSidebarCollapsed(next);
+                if (!next) {
+                  setForm(emptyForm());
+                  setDocPreview(null);
+                } else {
+                  setDocPreview(null);
+                }
+                return next;
+              });
+              setFormErr("");
+            }}
+            aria-expanded={showAdd}
+          >
+            {showAdd ? "Hide add form" : "Add vehicle"}
+          </button>
+        </div>
       </div>
-
-      {analytics ? (
-        <section className="mb-6 space-y-3">
-          <h2 className="text-sm font-bold text-slate-700 uppercase tracking-wide">
-            Compliance &amp; site distribution
-          </h2>
-          <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
-            <DonutChart
-              title="Vehicles by site"
-              segments={analytics.charts?.by_client || []}
-            />
-            {[
-              ["Insurance expiry", analytics.expiry?.insurance],
-              ["Fitness expiry", analytics.expiry?.fitness],
-              ["Road tax expiry", analytics.expiry?.road_tax],
-              ["PUC expiry", analytics.expiry?.puc],
-              ["Permit expiry", analytics.expiry?.permit],
-            ].map(([title, bucket]) => (
-              <DonutChart
-                key={title}
-                title={title}
-                segments={[
-                  { label: "Valid", value: bucket?.valid || 0, color: "#16a34a" },
-                  { label: "Expired", value: bucket?.expired || 0, color: "#ea580c" },
-                  { label: "Date missing", value: bucket?.missing || 0, color: "#94a3b8" },
-                ]}
-              />
-            ))}
-          </div>
-        </section>
-      ) : null}
 
       {showAdd && (
         <div className="mb-6">
@@ -698,6 +679,34 @@ export default function AdminVehicles() {
           </tbody>
         </table>
       </div>
+
+      {showCompliance && analytics ? (
+        <section className="mt-6 space-y-3">
+          <h2 className="text-sm font-bold text-slate-700 uppercase tracking-wide">
+            Compliance &amp; site distribution
+          </h2>
+          <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
+            <DonutChart title="Vehicles by site" segments={analytics.charts?.by_client || []} />
+            {[
+              ["Insurance expiry", analytics.expiry?.insurance],
+              ["Fitness expiry", analytics.expiry?.fitness],
+              ["Road tax expiry", analytics.expiry?.road_tax],
+              ["PUC expiry", analytics.expiry?.puc],
+              ["Permit expiry", analytics.expiry?.permit],
+            ].map(([title, bucket]) => (
+              <DonutChart
+                key={title}
+                title={title}
+                segments={[
+                  { label: "Valid", value: bucket?.valid || 0, color: "#16a34a" },
+                  { label: "Expired", value: bucket?.expired || 0, color: "#ea580c" },
+                  { label: "Date missing", value: bucket?.missing || 0, color: "#94a3b8" },
+                ]}
+              />
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       {editing && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">

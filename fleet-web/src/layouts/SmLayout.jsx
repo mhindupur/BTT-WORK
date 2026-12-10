@@ -145,9 +145,13 @@ function SmShell() {
           </button>
         </div>
       </aside>
-      <main className="relative flex-1 p-4 sm:p-5 md:p-6 pt-14 sm:pt-16 overflow-x-hidden overflow-y-auto min-w-0 min-h-0 w-full max-w-[100vw]">
-        <BttCornerLogo />
-        <Outlet />
+      <main className="flex-1 min-h-0 min-w-0 w-full max-w-[100vw] overflow-x-hidden overflow-y-auto">
+        <div className="sticky top-0 z-30 flex justify-end items-center px-4 sm:px-5 md:px-6 py-2 min-h-[3.25rem] bg-slate-50/95 md:bg-white/95 backdrop-blur-sm">
+          <BttCornerLogo />
+        </div>
+        <div className="px-4 sm:px-5 md:px-6 pb-6">
+          <Outlet />
+        </div>
       </main>
     </div>
   );

@@ -2,8 +2,9 @@ import { useCallback } from "react";
 import bttLogo from "../assets/btt-logo.png";
 
 /**
- * Always-visible BTT mark fixed to the top-right of role shells
- * (Admin / Site Manager / Account Manager).
+ * BTT mark for role shells (Admin / SM / AM).
+ * Non-interactive — never blocks buttons underneath.
+ * Parent layout places this in a dedicated top strip (not a fixed overlay).
  */
 export default function BttCornerLogo({ className = "" }) {
   const blockMenu = useCallback((e) => {
@@ -14,8 +15,7 @@ export default function BttCornerLogo({ className = "" }) {
 
   return (
     <div
-      className={`pointer-events-none fixed top-3 right-3 z-40 sm:top-4 sm:right-4 ${className}`}
-      aria-hidden={false}
+      className={`pointer-events-none select-none ${className}`}
       role="img"
       aria-label="BTT"
       title="BTT"
@@ -25,7 +25,7 @@ export default function BttCornerLogo({ className = "" }) {
         src={bttLogo}
         alt="BTT"
         draggable={false}
-        className="pointer-events-auto h-9 sm:h-11 w-auto object-contain select-none drop-shadow-sm bg-transparent"
+        className="h-9 sm:h-10 w-auto object-contain bg-transparent"
       />
     </div>
   );
