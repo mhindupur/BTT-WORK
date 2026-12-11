@@ -84,5 +84,21 @@ export async function ensureVehicleSchema() {
   } else {
     console.log("[schema] vehicles: driver/bank extra columns OK");
   }
+
+  const [docCols] = await pool.query(
+    `SELECT COLUMN_TYPE AS t FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'vehicle_documents' AND COLUMN_NAME = 'doc_type'`,
+    [database]
+  );
+  const docType = String(docCols[0]?.t || "");
+  if (docType && (!docType.includes("'DL'") || !docType.includes("'DPHOTO'"))) {
+    await pool.query(
+      `ALTER TABLE vehicle_documents MODIFY COLUMN doc_type ENUM(
+        'RC','INS','FC','PUC','TAX','PERMIT','VP','OTHER',
+        'DL','POLICE','DPHOTO','DAADHAAR'
+      ) NOT NULL`
+    );
+    console.log("[schema] vehicle_documents.doc_type includes driver files");
+  }
   return added;
 }

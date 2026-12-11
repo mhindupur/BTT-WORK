@@ -577,10 +577,10 @@ export default function AdminClients() {
               <th className="text-left p-3">Site</th>
               <th className="text-left p-3">Code</th>
               <th className="text-left p-3">Start date</th>
-              <th className="text-left p-3">Site age</th>
               <th className="text-left p-3">Site manager</th>
               <th className="text-left p-3">Account manager</th>
               <th className="text-left p-3">SLA</th>
+              <th className="text-left p-3">Site age</th>
               <th className="text-left p-3">Status</th>
               <th className="text-left p-3 w-36"> </th>
             </tr>
@@ -595,9 +595,6 @@ export default function AdminClients() {
                 <td className="p-3 font-medium">{c.name}</td>
                 <td className="p-3 font-mono">{c.site_code || "—"}</td>
                 <td className="p-3 whitespace-nowrap text-slate-700">{start || "—"}</td>
-                <td className="p-3 whitespace-nowrap font-semibold text-btt-navy">
-                  {formatSiteAge(c.start_date)}
-                </td>
                 <td className="p-3">
                   {c.site_manager_name || "—"}
                   {c.site_manager_email ? (
@@ -606,6 +603,9 @@ export default function AdminClients() {
                 </td>
                 <td className="p-3 text-slate-600">{c.account_manager_names || "—"}</td>
                 <td className="p-3">{c.sla_max_age_years ? `< ${c.sla_max_age_years} yrs` : "< 1 yr"}</td>
+                <td className="p-3 whitespace-nowrap font-semibold text-btt-navy">
+                  {formatSiteAge(c.start_date)}
+                </td>
                 <td className="p-3">
                   <span
                     className={`text-xs font-semibold px-2 py-0.5 rounded ${

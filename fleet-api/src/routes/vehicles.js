@@ -52,7 +52,7 @@ const VEHICLE_ADMIN_ROW = `SELECT v.*, c.name AS client_name, ${SLA_SELECT}, vt.
 
 async function listDocs(vehicleId, { history = false } = {}) {
   const currentFilter = history ? "" : "AND vd.is_current = 1";
-  return query(
+  const rows = await query(
     `SELECT vd.*, u.full_name AS uploaded_by_name
      FROM vehicle_documents vd
      LEFT JOIN users u ON u.id = vd.uploaded_by_user_id
@@ -61,6 +61,32 @@ async function listDocs(vehicleId, { history = false } = {}) {
      ORDER BY vd.doc_type, vd.is_current DESC, vd.id DESC`,
     [vehicleId]
   );
+  if (history) return rows;
+
+  // Driver files uploaded before is_current was set still need to be visible for preview.
+  const have = new Set(
+    rows.filter((d) => d.file_path).map((d) => String(d.doc_type || "").toUpperCase())
+  );
+  const missing = ["DL", "POLICE", "DPHOTO", "DAADHAAR"].filter((t) => !have.has(t));
+  if (!missing.length) return rows;
+  const extra = await query(
+    `SELECT vd.*, u.full_name AS uploaded_by_name
+     FROM vehicle_documents vd
+     LEFT JOIN users u ON u.id = vd.uploaded_by_user_id
+     WHERE vd.vehicle_id = ?
+       AND vd.doc_type IN (${missing.map(() => "?").join(",")})
+       AND vd.file_path IS NOT NULL AND vd.file_path <> ''
+     ORDER BY vd.id DESC`,
+    [vehicleId, ...missing]
+  );
+  const seen = new Set();
+  for (const d of extra) {
+    const t = String(d.doc_type || "").toUpperCase();
+    if (seen.has(t)) continue;
+    seen.add(t);
+    rows.push(d);
+  }
+  return rows;
 }
 
 function todayIsoDate() {

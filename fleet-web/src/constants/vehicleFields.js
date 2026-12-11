@@ -145,7 +145,17 @@ export function hydrateFormFromSavedDocs(form, docs, mediaUrlFn) {
   const next = { ...form };
   const byType = {};
   for (const d of docs || []) {
-    if (!byType[d.doc_type]) byType[d.doc_type] = d;
+    const t = String(d.doc_type || "").toUpperCase();
+    if (!d?.file_path) continue;
+    const prev = byType[t];
+    if (!prev) {
+      byType[t] = d;
+      continue;
+    }
+    const prevCurrent = Number(prev.is_current) === 1;
+    const nextCurrent = Number(d.is_current) === 1;
+    if (nextCurrent && !prevCurrent) byType[t] = d;
+    else if (nextCurrent === prevCurrent && Number(d.id) > Number(prev.id)) byType[t] = d;
   }
   for (const spec of DRIVER_DOC_UPLOAD_SPECS) {
     const d = byType[spec.docType];

@@ -8,6 +8,7 @@ import DocumentPreviewPanel, { previewFromFile } from "../../components/Document
 import { RcBookUploadField } from "../../components/RcBookPanel";
 import VehicleInfoFields from "../../components/VehicleInfoFields";
 import VehicleSavedDocsEditor from "../../components/VehicleSavedDocsEditor";
+import DriverSavedDocsEditor from "../../components/DriverSavedDocsEditor";
 import { APPROVAL_STATUS_LABEL, VEHICLE_DOC_SECTIONS } from "../../constants/vehicleDocs";
 import {
   detailsFromVehicleRow,
@@ -777,6 +778,16 @@ export default function AdminVehicles() {
                     ) : null}
 
                     <VehicleSavedDocsEditor
+                      docs={editDocs}
+                      busy={editDocsBusy}
+                      error={editDocsErr}
+                      onUpload={(docType, file, expiry) =>
+                        uploadEditDoc(docType, file, expiry).catch(console.error)
+                      }
+                      onShowPreview={setEditPreview}
+                    />
+
+                    <DriverSavedDocsEditor
                       docs={editDocs}
                       busy={editDocsBusy}
                       error={editDocsErr}

@@ -39,11 +39,11 @@ function pickClientFields(body, existing = {}) {
     address: existing.address ?? null,
     latitude: existing.latitude ?? null,
     longitude: existing.longitude ?? null,
-    start_date: existing.start_date ?? null,
+    start_date: existing.start_date ? toYmd(existing.start_date) : null,
     vendor_type: existing.vendor_type ?? null,
     sla_max_age_years: existing.sla_max_age_years ?? null,
     is_active: existing.is_active == null ? 1 : existing.is_active ? 1 : 0,
-    inactive_date: existing.inactive_date ?? null,
+    inactive_date: existing.inactive_date ? toYmd(existing.inactive_date) : null,
   };
   if (Object.prototype.hasOwnProperty.call(body, "name")) {
     out.name = body.name ? String(body.name).trim() : null;
@@ -99,16 +99,39 @@ function pickClientFields(body, existing = {}) {
   return out;
 }
 
+function toYmd(value) {
+  if (value == null || value === "") return null;
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    const y = value.getFullYear();
+    const m = String(value.getMonth() + 1).padStart(2, "0");
+    const d = String(value.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  const s = String(value).trim();
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (m) return m[1];
+  const dt = new Date(s);
+  if (!Number.isNaN(dt.getTime())) {
+    const y = dt.getFullYear();
+    const mo = String(dt.getMonth() + 1).padStart(2, "0");
+    const d = String(dt.getDate()).padStart(2, "0");
+    return `${y}-${mo}-${d}`;
+  }
+  return s.slice(0, 10);
+}
+
 function assertInactiveDateRules(f) {
   if (!f.is_active && !f.inactive_date) {
     return { error: "inactive_date required when site is inactive", status: 400 };
   }
-  if (f.inactive_date && !/^\d{4}-\d{2}-\d{2}$/.test(String(f.inactive_date))) {
+  const inactive = toYmd(f.inactive_date);
+  if (inactive && !/^\d{4}-\d{2}-\d{2}$/.test(inactive)) {
     return { error: "inactive_date must be YYYY-MM-DD", status: 400 };
   }
-  if (f.start_date && f.inactive_date && String(f.inactive_date) < String(f.start_date).slice(0, 10)) {
-    return { error: "inactive_date cannot be before site start_date", status: 400 };
-  }
+  f.inactive_date = inactive;
+  f.start_date = toYmd(f.start_date) || f.start_date;
+  // Effective inactive date may be today even when a site start date is later
+  // or stored as a Date object. Do not block deactivation on start_date.
   return null;
 }
 
