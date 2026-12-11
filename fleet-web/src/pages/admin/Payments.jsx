@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import api from "../../api";
 import { downloadExcel, excelStamp } from "../../utils/exportExcel";
+import PaymentAdviceCard from "../../components/PaymentAdviceCard";
 
 const STATUS_FILTERS = [
   { id: "all", label: "All" },
@@ -503,12 +504,12 @@ export default function AdminPayments() {
 
       {viewLine && (
         <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/40 p-3">
-          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-xl border border-slate-200 p-4 sm:p-5">
+          <div className="w-full max-w-[460px] max-h-[92vh] overflow-y-auto rounded-2xl bg-btt-soft shadow-xl border border-slate-200 p-4">
             <div className="flex items-start justify-between gap-3 mb-3">
               <div>
                 <h3 className="text-lg font-bold text-btt-navy">Payment details</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Same details shared on the WhatsApp payment link.
+                  Same format as the payment advice shared by WhatsApp link.
                 </p>
               </div>
               <button
@@ -519,62 +520,21 @@ export default function AdminPayments() {
                 Close
               </button>
             </div>
-            <div className="rounded-xl bg-btt-navy text-white px-3 py-2.5 mb-3">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                Company / Site
-              </div>
-              <div className="font-extrabold">{viewLine.sheet_name || "—"}</div>
-            </div>
-            <div className="text-sm space-y-1 mb-3">
-              <div>
-                <span className="text-slate-500">Vehicle </span>
-                <span className="font-mono font-semibold">{viewLine.vehicle_registration}</span>
-              </div>
-              <div>
-                <span className="text-slate-500">Beneficiary </span>
-                <span className="font-semibold">{viewLine.owner_name || "—"}</span>
-              </div>
-              <div>
-                <span className="text-slate-500">Mobile </span>
-                <span className="font-mono">{viewLine.owner_mobile || "No mobile"}</span>
-              </div>
-              <div>
-                <span className="text-slate-500">WhatsApp link </span>
-                <a
-                  className="text-btt-accent font-medium hover:underline break-all"
-                  href={`${origin}/pay/${viewLine.public_token}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {origin}/pay/{viewLine.public_token}
-                </a>
-              </div>
-            </div>
-            <div className="rounded-xl border border-slate-200 divide-y">
-              {(viewLine.line_details || []).map((d, i) => (
-                <div key={`${d.label}-${i}`} className="flex justify-between gap-3 px-3 py-2 text-sm">
-                  <span className="text-slate-500 font-semibold">{d.label}</span>
-                  <span className="font-bold text-right">{String(d.value ?? "—")}</span>
-                </div>
-              ))}
-              {!(viewLine.line_details || []).length && (
-                <div className="px-3 py-3 text-sm text-slate-500">No payment detail rows stored.</div>
-              )}
-            </div>
-            <div className="mt-3 rounded-xl bg-btt-mist border border-emerald-200 px-3 py-2.5">
-              <div className="text-[11px] font-bold uppercase tracking-wide text-btt-greenDark">
-                Net Payable
-              </div>
-              <div className="text-2xl font-extrabold text-btt-navy">
-                {viewLine.total_paid_rs != null ? `₹${viewLine.total_paid_rs}` : "—"}
-              </div>
-            </div>
-            {viewLine.remarks ? (
-              <p className="mt-3 text-sm text-slate-600">
-                <span className="font-semibold">Remarks: </span>
-                {viewLine.remarks}
-              </p>
-            ) : null}
+            <PaymentAdviceCard
+              data={{
+                ...viewLine,
+                net_payable: viewLine.total_paid_rs,
+                period_label: viewLine.period_label || viewLine.sheet_name,
+              }}
+            />
+            <a
+              className="mt-3 block text-center text-sm font-semibold text-btt-accent hover:underline break-all"
+              href={`${origin}/pay/${viewLine.public_token}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open WhatsApp payment link
+            </a>
           </div>
         </div>
       )}
