@@ -505,13 +505,7 @@ export default function AdminPayments() {
       {viewLine && (
         <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/40 p-3">
           <div className="w-full max-w-[460px] max-h-[92vh] overflow-y-auto rounded-2xl bg-btt-soft shadow-xl border border-slate-200 p-4">
-            <div className="flex items-start justify-between gap-3 mb-3">
-              <div>
-                <h3 className="text-lg font-bold text-btt-navy">Payment details</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Same format as the payment advice shared by WhatsApp link.
-                </p>
-              </div>
+            <div className="flex justify-end mb-2">
               <button
                 type="button"
                 className="text-slate-500 hover:text-slate-800 text-sm font-semibold"
@@ -524,11 +518,11 @@ export default function AdminPayments() {
               data={{
                 ...viewLine,
                 net_payable: viewLine.total_paid_rs,
-                period_label: viewLine.period_label || viewLine.sheet_name,
               }}
+              viewedNote="Payment advice viewed and recorded."
             />
             <a
-              className="mt-3 block text-center text-sm font-semibold text-btt-accent hover:underline break-all"
+              className="mt-3 block text-center text-xs font-semibold text-btt-navy hover:underline break-all"
               href={`${origin}/pay/${viewLine.public_token}`}
               target="_blank"
               rel="noreferrer"

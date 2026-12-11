@@ -55,16 +55,11 @@ export default function PublicPayment() {
 
   return (
     <div className="min-h-screen bg-btt-soft py-8 px-4">
-      <PaymentAdviceCard
-        data={data}
-        viewedNote={
-          viewedMsg || "Payment advice viewed and recorded."
-        }
-      >
-        <form onSubmit={sendQuery} className="pt-3 border-t border-slate-200 space-y-2">
-          <label className="block text-sm font-bold text-btt-navy">Raise a query</label>
+      <PaymentAdviceCard data={data} viewedNote={viewedMsg || "Payment advice viewed and recorded."}>
+        <form onSubmit={sendQuery} className="mt-3.5 pt-3.5 border-t border-slate-200 space-y-2">
+          <label className="block text-[13px] font-bold text-btt-navy">Raise a query</label>
           <textarea
-            className="w-full border border-sky-200 rounded-lg px-3 py-2 text-sm"
+            className="w-full border border-[#c5d7e8] rounded-[10px] px-3 py-2.5 text-sm"
             rows={3}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -73,7 +68,7 @@ export default function PublicPayment() {
           <button
             type="submit"
             disabled={queryBusy}
-            className="w-full bg-btt-navy text-white text-sm py-2.5 px-4 rounded-lg font-extrabold disabled:opacity-60"
+            className="w-full bg-btt-navy text-white text-sm py-3 px-4 rounded-[10px] font-extrabold disabled:opacity-60"
           >
             Submit query
           </button>
