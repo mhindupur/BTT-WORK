@@ -12,6 +12,9 @@ function formatValue(label, value) {
     /rate|amount|paid|payable|payble|payabale|gross|tds|com|penalt|gprs|gps|fuel|advance|emi|balance|toll|rent|charge|boyd|bgv|incentive|package|est/i.test(
       String(label || "")
     );
+  if (/mobile|phone|contact|whatsapp|a\/c|account|pan|ifsc/i.test(String(label || ""))) {
+    return String(value).replace(/\.0$/, "");
+  }
   if (typeof value === "number") return moneyish ? money(value) : value.toLocaleString("en-IN");
   const n = Number(String(value).replace(/,/g, ""));
   if (moneyish && Number.isFinite(n)) return money(n);
@@ -36,6 +39,8 @@ export function groupAdviceRows(details = []) {
     if (!d || d.value == null || d.value === "") continue;
     if (typeof d.value === "number" && d.value === 0) continue;
     const label = String(d.label || "");
+    if (/mobile|phone|whatsapp/i.test(label)) continue;
+    if (/^vehicle\s*(no|number)?\.?$/i.test(label.trim()) || /^veh\s*reg/i.test(label.trim())) continue;
     if (/^code$/i.test(label.trim())) {
       pills.push(`Code ${d.value}`);
       continue;
