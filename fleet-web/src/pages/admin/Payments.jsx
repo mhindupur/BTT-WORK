@@ -47,6 +47,8 @@ export default function AdminPayments() {
   const [editLine, setEditLine] = useState(null);
   const [editForm, setEditForm] = useState(emptyEdit);
   const [busy, setBusy] = useState(false);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [viewLine, setViewLine] = useState(null);
 
   async function loadBatches() {
     const { data } = await api.get("/admin/payments/batches");
@@ -69,13 +71,23 @@ export default function AdminPayments() {
     setLines(data);
   }
 
-  async function onFile(e) {
-    const f = e.target.files?.[0];
-    if (!f) return;
+  function onFile(e) {
+    const f = e.target.files?.[0] || null;
+    setSelectedFile(f);
+    setMsg(f ? `Selected ${f.name}. Click Run payment report to process it.` : "");
+    setErr("");
+  }
+
+  async function runPaymentReport() {
+    if (!selectedFile) {
+      setErr("Choose a Billing Format file first.");
+      return;
+    }
+    setBusy(true);
     setMsg("");
     setErr("");
     const fd = new FormData();
-    fd.append("file", f);
+    fd.append("file", selectedFile);
     if (periodLabel.trim()) fd.append("period_label", periodLabel.trim());
     try {
       const { data } = await api.post("/admin/payments/uploads", fd);
@@ -95,11 +107,16 @@ export default function AdminPayments() {
         setErr("");
       }
       await loadBatches();
-      if (data.batch_id) await loadLines(data.batch_id, "all");
+      if (data.batch_id) {
+        setStatusFilter("all");
+        await loadLines(data.batch_id, "all");
+      }
+      setSelectedFile(null);
     } catch (ex) {
       setErr(ex.response?.data?.error || ex.message);
+    } finally {
+      setBusy(false);
     }
-    e.target.value = "";
   }
 
   function exportLines() {
@@ -268,12 +285,25 @@ export default function AdminPayments() {
           <label className="block text-sm font-medium text-slate-700 mb-2">
             Upload Billing Format (.xlsx)
           </label>
-          <input
-            type="file"
-            accept=".xlsx,.xls"
-            onChange={onFile}
-            className="block w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-btt-navy file:text-white file:text-sm"
-          />
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+            <input
+              type="file"
+              accept=".xlsx,.xls"
+              onChange={onFile}
+              className="block w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-btt-navy file:text-white file:text-sm"
+            />
+            <button
+              type="button"
+              disabled={!selectedFile || busy}
+              onClick={runPaymentReport}
+              className="shrink-0 rounded-lg bg-btt-accent text-white px-4 py-2.5 text-sm font-semibold disabled:opacity-40 min-h-[44px]"
+            >
+              {busy ? "Running report…" : "Run payment report"}
+            </button>
+          </div>
+          {selectedFile ? (
+            <p className="mt-2 text-xs text-slate-500">Ready: {selectedFile.name}</p>
+          ) : null}
         </div>
 
         <div className="text-xs text-slate-600 border-t border-slate-100 pt-3 space-y-1">
@@ -303,7 +333,7 @@ export default function AdminPayments() {
 
       <div className="grid lg:grid-cols-2 gap-6">
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-          <h2 className="font-semibold text-btt-navy mb-3">Batches</h2>
+          <h2 className="font-semibold text-btt-navy mb-3">Payment reports</h2>
           <ul className="text-sm space-y-2">
             {batches.map((b) => (
               <li key={b.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -323,6 +353,16 @@ export default function AdminPayments() {
                 <span className="text-[11px] text-slate-500">
                   sent {b.sent_count ?? 0} · hold {b.hold_count ?? 0} · failed {b.failed_count ?? 0}
                 </span>
+                <button
+                  type="button"
+                  className="text-btt-navy text-xs font-semibold hover:underline"
+                  onClick={() => {
+                    setStatusFilter("all");
+                    loadLines(b.id, "all");
+                  }}
+                >
+                  View report
+                </button>
               </li>
             ))}
             {batches.length === 0 && <li className="text-slate-500">No batches yet.</li>}
@@ -331,7 +371,9 @@ export default function AdminPayments() {
 
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h2 className="font-semibold text-btt-navy">Lines {batchId ? `#${batchId}` : ""}</h2>
+            <h2 className="font-semibold text-btt-navy">
+              Payment details {batchId ? `#${batchId}` : ""}
+            </h2>
             <button
               type="button"
               disabled={!lines.length}
@@ -421,14 +463,13 @@ export default function AdminPayments() {
                         )}
                       </td>
                       <td className="py-2 space-x-2 whitespace-nowrap">
-                        <a
+                        <button
+                          type="button"
                           className="text-btt-accent font-medium hover:underline"
-                          href={`${origin}/pay/${l.public_token}`}
-                          target="_blank"
-                          rel="noreferrer"
+                          onClick={() => setViewLine(l)}
                         >
-                          Open
-                        </a>
+                          View details
+                        </button>
                         <button
                           type="button"
                           className="text-btt-navy font-medium hover:underline"
@@ -459,6 +500,84 @@ export default function AdminPayments() {
           )}
         </div>
       </div>
+
+      {viewLine && (
+        <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/40 p-3">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-xl border border-slate-200 p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div>
+                <h3 className="text-lg font-bold text-btt-navy">Payment details</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Same details shared on the WhatsApp payment link.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="text-slate-500 hover:text-slate-800 text-sm font-semibold"
+                onClick={() => setViewLine(null)}
+              >
+                Close
+              </button>
+            </div>
+            <div className="rounded-xl bg-btt-navy text-white px-3 py-2.5 mb-3">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                Company / Site
+              </div>
+              <div className="font-extrabold">{viewLine.sheet_name || "—"}</div>
+            </div>
+            <div className="text-sm space-y-1 mb-3">
+              <div>
+                <span className="text-slate-500">Vehicle </span>
+                <span className="font-mono font-semibold">{viewLine.vehicle_registration}</span>
+              </div>
+              <div>
+                <span className="text-slate-500">Beneficiary </span>
+                <span className="font-semibold">{viewLine.owner_name || "—"}</span>
+              </div>
+              <div>
+                <span className="text-slate-500">Mobile </span>
+                <span className="font-mono">{viewLine.owner_mobile || "No mobile"}</span>
+              </div>
+              <div>
+                <span className="text-slate-500">WhatsApp link </span>
+                <a
+                  className="text-btt-accent font-medium hover:underline break-all"
+                  href={`${origin}/pay/${viewLine.public_token}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {origin}/pay/{viewLine.public_token}
+                </a>
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 divide-y">
+              {(viewLine.line_details || []).map((d, i) => (
+                <div key={`${d.label}-${i}`} className="flex justify-between gap-3 px-3 py-2 text-sm">
+                  <span className="text-slate-500 font-semibold">{d.label}</span>
+                  <span className="font-bold text-right">{String(d.value ?? "—")}</span>
+                </div>
+              ))}
+              {!(viewLine.line_details || []).length && (
+                <div className="px-3 py-3 text-sm text-slate-500">No payment detail rows stored.</div>
+              )}
+            </div>
+            <div className="mt-3 rounded-xl bg-btt-mist border border-emerald-200 px-3 py-2.5">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-btt-greenDark">
+                Net Payable
+              </div>
+              <div className="text-2xl font-extrabold text-btt-navy">
+                {viewLine.total_paid_rs != null ? `₹${viewLine.total_paid_rs}` : "—"}
+              </div>
+            </div>
+            {viewLine.remarks ? (
+              <p className="mt-3 text-sm text-slate-600">
+                <span className="font-semibold">Remarks: </span>
+                {viewLine.remarks}
+              </p>
+            ) : null}
+          </div>
+        </div>
+      )}
 
       {editLine && (
         <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/40 p-3">
