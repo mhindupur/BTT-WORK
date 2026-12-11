@@ -27,6 +27,7 @@ import SmDrivers from "./pages/sm/Drivers";
 import AmDashboard from "./pages/am/AmDashboard";
 import AmSites from "./pages/am/AmSites";
 import AmReports from "./pages/am/AmReports";
+import ExpiryNotifications from "./pages/ExpiryNotifications";
 
 function Guard({ role, children }) {
   const { user, ready } = useAuth();
@@ -79,6 +80,7 @@ export default function App() {
         <Route path="drivers" element={<SmDrivers />} />
         <Route path="issue-indent" element={<IssueIndent />} />
         <Route path="my-indents" element={<MyIndents />} />
+        <Route path="notifications" element={<ExpiryNotifications role="site_manager" />} />
       </Route>
       <Route
         path="/am"
@@ -91,6 +93,7 @@ export default function App() {
         <Route index element={<AmDashboard />} />
         <Route path="sites" element={<AmSites />} />
         <Route path="reports" element={<AmReports />} />
+        <Route path="notifications" element={<ExpiryNotifications role="account_manager" />} />
       </Route>
       <Route path="/" element={<Navigate to="/login" replace />} />
     </Routes>

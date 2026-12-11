@@ -21,11 +21,13 @@ import smDashboard from "./routes/smDashboard.js";
 import amSites from "./routes/amSites.js";
 import { driversAdmin, driversSm } from "./routes/drivers.js";
 import expiryReminders from "./routes/expiryReminders.js";
+import smNotifications from "./routes/smNotifications.js";
 import ifsc, { ifscProviderStatus } from "./routes/ifsc.js";
 import { startExpiryReminderScheduler } from "./services/expiryReminders.js";
 import { ensureVehicleSchema } from "./ensureVehicleSchema.js";
 import { ensurePaymentSchema } from "./ensurePaymentSchema.js";
 import { ensureClientSchema } from "./ensureClientSchema.js";
+import { ensureExpirySchema } from "./ensureExpirySchema.js";
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
@@ -70,6 +72,7 @@ app.use("/api/sm/vehicles", vehiclesSm);
 app.use("/api/sm/drivers", driversSm);
 app.use("/api/sm/indents", indentsSm);
 app.use("/api/sm/dashboard", smDashboard);
+app.use("/api/sm/notifications", smNotifications);
 
 // Account manager (read-only sites view)
 app.use("/api/am", amSites);
@@ -93,6 +96,7 @@ async function boot() {
     await ensureVehicleSchema();
     await ensurePaymentSchema();
     await ensureClientSchema();
+    await ensureExpirySchema();
   } catch (e) {
     console.error("[schema] ensure schema failed:", e.message || e);
     process.exit(1);

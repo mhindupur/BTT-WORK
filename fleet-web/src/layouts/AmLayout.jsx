@@ -50,6 +50,16 @@ const NAV = [
     ),
   },
   {
+    to: "/am/notifications",
+    label: "Notifications",
+    icon: (
+      <Icon>
+        <path d="M18 8a6 6 0 10-12 0c0 7-3 7-3 7h18s-3 0-3-7" />
+        <path d="M13.7 21a2 2 0 01-3.4 0" />
+      </Icon>
+    ),
+  },
+  {
     to: "/am/reports",
     label: "Reports",
     icon: (

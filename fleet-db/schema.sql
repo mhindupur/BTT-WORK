@@ -440,13 +440,13 @@ CREATE TABLE document_expiry_reminders (
   recipient_role ENUM('driver','owner','site_manager','admin') NOT NULL,
   recipient_name VARCHAR(255) NULL,
   recipient_phone VARCHAR(64) NULL,
-  channel ENUM('whatsapp','in_app','stub') NOT NULL DEFAULT 'whatsapp',
+  channel ENUM('whatsapp','in_app','stub','email') NOT NULL DEFAULT 'whatsapp',
   status ENUM('sent','skipped','failed') NOT NULL DEFAULT 'sent',
   error_message VARCHAR(512) NULL,
   message_preview VARCHAR(512) NULL,
   sent_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_reminder_once (
-    entity_type, entity_id, doc_type, expiry_date, days_before, recipient_role
+    entity_type, entity_id, doc_type, expiry_date, days_before, recipient_role, channel
   ),
   KEY ix_der_sent (sent_at),
   KEY ix_der_entity (entity_type, entity_id),

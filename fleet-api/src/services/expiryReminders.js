@@ -8,6 +8,8 @@ import {
 } from "../constants/expiryDocs.js";
 import { notifyAdmin } from "./notifications.js";
 import { sendDocumentReminderWhatsApp } from "./whatsapp.js";
+import { sendSiteManagerExpiryEmail } from "./mail.js";
+import { listScopedDocumentExpiries } from "./expiryListing.js";
 
 function ymd(d) {
   if (!d) return null;
@@ -38,12 +40,21 @@ function todayYmd() {
 }
 
 async function alreadySent(row) {
-  const existing = await queryOne(
-    `SELECT id FROM document_expiry_reminders
-     WHERE entity_type = ? AND entity_id = ? AND doc_type = ? AND expiry_date = ?
-       AND days_before = ? AND recipient_role = ?`,
-    [row.entityType, row.entityId, row.docType, row.expiryDate, row.daysBefore, row.recipientRole]
-  );
+  const channel = row.channel || "whatsapp";
+  const existing =
+    channel === "email"
+      ? await queryOne(
+          `SELECT id FROM document_expiry_reminders
+           WHERE entity_type = ? AND entity_id = ? AND doc_type = ? AND expiry_date = ?
+             AND days_before = ? AND recipient_role = ? AND channel = 'email'`,
+          [row.entityType, row.entityId, row.docType, row.expiryDate, row.daysBefore, row.recipientRole]
+        )
+      : await queryOne(
+          `SELECT id FROM document_expiry_reminders
+           WHERE entity_type = ? AND entity_id = ? AND doc_type = ? AND expiry_date = ?
+             AND days_before = ? AND recipient_role = ? AND channel IN ('whatsapp', 'stub')`,
+          [row.entityType, row.entityId, row.docType, row.expiryDate, row.daysBefore, row.recipientRole]
+        );
   return Boolean(existing);
 }
 
@@ -348,7 +359,7 @@ export async function runExpiryReminders(opts = {}) {
   let skipped = 0;
 
   for (const c of candidates) {
-    if (await alreadySent(c)) {
+    if (await alreadySent({ ...c, channel: "whatsapp" })) {
       skipped += 1;
       continue;
     }
@@ -379,17 +390,23 @@ export async function runExpiryReminders(opts = {}) {
     }
   }
 
+  const emailResult = await sendSiteManagerExpiryEmails(today);
+  sent += emailResult.sent;
+  failed += emailResult.failed;
+  skipped += emailResult.skipped;
+
   await execute(
     `UPDATE document_reminder_runs
      SET finished_at = NOW(), candidates = ?, sent = ?, failed = ?, skipped = ?
      WHERE run_date = ? AND trigger_source = ?`,
-    [candidates.length, sent, failed, skipped, today, source]
+    [candidates.length + emailResult.candidates, sent, failed, skipped, today, source]
   );
 
   return {
     ok: true,
     run_date: today,
-    candidates: candidates.length,
+    candidates: candidates.length + emailResult.candidates,
+    email_sent: emailResult.sent,
     sent,
     failed,
     skipped,
@@ -440,6 +457,98 @@ export async function listUpcomingExpiries(limit = 100) {
     days_before: daysBetween(today, ymd(r.expiry_date)),
     expiry_date: ymd(r.expiry_date),
   }));
+}
+
+async function sendSiteManagerExpiryEmails(today) {
+  const managers = await query(
+    `SELECT sm.id, sm.client_id, sm.notification_email, u.full_name, c.name AS client_name
+     FROM site_managers sm
+     JOIN users u ON u.id = sm.user_id
+     JOIN clients c ON c.id = sm.client_id
+     WHERE u.is_active = 1`
+  );
+  const loginUrl = String(process.env.PUBLIC_WEB_ORIGIN || "")
+    .split(",")[0]
+    ?.trim()
+    .replace(/\/$/, "") || null;
+
+  let sent = 0;
+  let failed = 0;
+  let skipped = 0;
+  let candidates = 0;
+
+  for (const sm of managers) {
+    const rows = (await listScopedDocumentExpiries({ siteManagerId: sm.id, horizonDays: 3, includeExpiredDays: 0 }))
+      .filter((r) => r.days_before >= 0 && r.days_before <= 3);
+    if (!rows.length) continue;
+
+    const pending = [];
+    for (const r of rows) {
+      candidates += 1;
+      const already = await alreadySent({
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        docType: r.doc_type,
+        expiryDate: r.expiry_date,
+        daysBefore: r.days_before,
+        recipientRole: "site_manager",
+        channel: "email",
+      });
+      if (already) {
+        skipped += 1;
+        continue;
+      }
+      pending.push(r);
+    }
+    if (!pending.length) continue;
+
+    const to = String(sm.notification_email || "").trim();
+    let status = "skipped";
+    let errorMessage = null;
+    let channel = "email";
+    if (!to || !to.includes("@")) {
+      errorMessage = "missing_email";
+      skipped += pending.length;
+    } else {
+      const result = await sendSiteManagerExpiryEmail({
+        to,
+        fullName: sm.full_name,
+        siteName: sm.client_name,
+        rows: pending,
+        loginUrl,
+      });
+      if (result.ok) {
+        status = "sent";
+        channel = result.channel === "stub" ? "stub" : "email";
+        sent += pending.length;
+      } else {
+        status = "failed";
+        errorMessage = String(result.error || "send_failed").slice(0, 500);
+        failed += pending.length;
+      }
+    }
+
+    for (const r of pending) {
+      await logReminder({
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        docType: r.doc_type,
+        docLabel: r.doc_label,
+        expiryDate: r.expiry_date,
+        daysBefore: r.days_before,
+        milestone: "sm_email",
+        recipientRole: "site_manager",
+        recipientName: sm.full_name,
+        recipientPhone: to || null,
+        channel: channel === "stub" ? "email" : channel,
+        status,
+        errorMessage,
+        messagePreview: `${r.doc_label} for ${r.entity_label} expires ${r.expiry_date}`,
+      });
+    }
+  }
+
+  return { sent, failed, skipped, candidates };
 }
 
 /** Start background daily scheduler (no external cron dependency). */

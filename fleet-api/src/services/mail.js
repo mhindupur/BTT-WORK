@@ -1,5 +1,5 @@
 /**
- * Simple email delivery for login credentials.
+ * Email delivery for login credentials and site-manager expiry notices.
  *
  * SMTP_HOST, SMTP_PORT (default 587), SMTP_USER, SMTP_PASS, SMTP_FROM
  * SMTP_SECURE=1 for port 465
@@ -7,6 +7,8 @@
  * When SMTP is not configured, messages are logged (stub) and treated as sent
  * so admin flows can continue in lab/dev.
  */
+
+import { mailLogoAttachment, renderBrandedEmail } from "./mailTemplate.js";
 
 function smtpConfigured() {
   return Boolean(process.env.SMTP_HOST && process.env.SMTP_FROM);
@@ -37,12 +39,14 @@ async function sendViaSmtp({ to, subject, text, html }) {
           }
         : undefined,
   });
+  const logo = mailLogoAttachment();
   const info = await transporter.sendMail({
     from: process.env.SMTP_FROM,
     to,
     subject,
     text,
     html: html || undefined,
+    attachments: html && logo ? [logo] : undefined,
   });
   return { ok: true, channel: "smtp", id: info.messageId || null };
 }
@@ -82,7 +86,20 @@ export async function sendSiteManagerCredentialsEmail({
     `Password: ${password}\n` +
     (loginUrl ? `Sign in: ${loginUrl}\n` : "") +
     `\nPlease change your password after first login if required.\n\n— NUCLICK by BTT\n`;
-  return sendMail({ to, subject, text });
+  const html = renderBrandedEmail({
+    preheader: `Your NUCLICK site manager login for ${siteName || siteCode}`,
+    title: "Site manager login",
+    greeting: `Hello ${fullName || "Site Manager"},`,
+    intro: `Your NUCLICK site manager account is ready for ${siteName || "your site"}.`,
+    rows: [
+      { label: "Login (Site code)", value: siteCode || "—" },
+      { label: "Password", value: password || "—" },
+      ...(loginUrl ? [{ label: "Sign in", value: loginUrl }] : []),
+    ],
+    cta: loginUrl ? { href: loginUrl, label: "Sign in to NUCLICK" } : null,
+    note: "Please change your password after first login if required.",
+  });
+  return sendMail({ to, subject, text, html });
 }
 
 export async function sendAccountManagerCredentialsEmail({
@@ -100,5 +117,56 @@ export async function sendAccountManagerCredentialsEmail({
     `Password: ${password}\n` +
     (loginUrl ? `Sign in: ${loginUrl}\n` : "") +
     `\nYou have view-only access to assigned sites.\n\n— NUCLICK by BTT\n`;
-  return sendMail({ to, subject, text });
+  const html = renderBrandedEmail({
+    preheader: "Your NUCLICK account manager login is ready",
+    title: "Account manager login",
+    greeting: `Hello ${fullName || "Account Manager"},`,
+    intro: "Your NUCLICK account manager login is ready. You have view-only access to assigned sites.",
+    rows: [
+      { label: "Email", value: email || "—" },
+      { label: "Password", value: password || "—" },
+      ...(loginUrl ? [{ label: "Sign in", value: loginUrl }] : []),
+    ],
+    cta: loginUrl ? { href: loginUrl, label: "Sign in to NUCLICK" } : null,
+    note: "Keep these credentials private. Contact admin if you need a password reset.",
+  });
+  return sendMail({ to, subject, text, html });
+}
+
+export async function sendSiteManagerExpiryEmail({
+  to,
+  fullName,
+  siteName,
+  rows,
+  loginUrl,
+}) {
+  const list = Array.isArray(rows) ? rows : [];
+  const subject = `NUCLICK document expiry reminder${siteName ? ` — ${siteName}` : ""}`;
+  const textLines = list.map(
+    (r) =>
+      `${r.registration_number || r.entity_label} · ${r.doc_label} · expires ${r.expiry_date} · ${r.days_before} day(s)`
+  );
+  const text =
+    `Hello ${fullName || "Site Manager"},\n\n` +
+    `The following documents for vehicles associated with ${siteName || "your site"} expire soon or today:\n\n` +
+    textLines.join("\n") +
+    `\n\nPlease renew and upload updated documents for admin approval.\n\n— NUCLICK by BTT\n`;
+  const html = renderBrandedEmail({
+    preheader: "Document expiry reminder for your associated vehicles",
+    title: "Document expiry reminder",
+    greeting: `Hello ${fullName || "Site Manager"},`,
+    intro: `These documents for vehicles associated with ${siteName || "your site"} expire from 3 days before through the expiry date. Please renew and upload updated documents for admin approval.`,
+    table: {
+      headers: ["Vehicle / entity", "Document", "Expiry", "Days left"],
+      rows: list.map((r) => [
+        r.registration_number || r.entity_label || "—",
+        r.doc_label || "—",
+        r.expiry_date || "—",
+        r.days_before === 0 ? "Today" : String(r.days_before ?? "—"),
+      ]),
+    },
+    cta: loginUrl ? { href: loginUrl, label: "Open NUCLICK" } : null,
+    note: "This reminder is sent daily from 3 days before expiry until the last day of expiry.",
+  });
+  return sendMail({ to, subject, text, html });
 }

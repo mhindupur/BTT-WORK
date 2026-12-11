@@ -2,6 +2,7 @@ import { Router } from "express";
 import { query, queryOne } from "../db.js";
 import { requireAuth, requireAccountManager } from "../middleware/auth.js";
 import { SLA_SELECT } from "../utils/vehicleSla.js";
+import { listScopedDocumentExpiries } from "../services/expiryListing.js";
 
 const r = Router();
 r.use(requireAuth, requireAccountManager);
@@ -127,6 +128,30 @@ r.get("/vehicles", async (req, res) => {
     filterIds
   );
   res.json(rows);
+});
+
+/** Expiry notifications for vehicles on sites assigned to this account manager */
+r.get("/notifications", async (req, res) => {
+  const ids = await assignedClientIds(req.user.id);
+  const horizonDays = Math.min(90, Math.max(1, Number(req.query.days || 30)));
+  let clientIds = ids;
+  const qClient = req.query.client_id;
+  if (qClient != null && String(qClient).trim() !== "") {
+    const err = assertAssigned(ids, qClient);
+    if (err) return res.status(err.status).json({ error: err.error });
+    clientIds = [Number(qClient)];
+  }
+  const rows = await listScopedDocumentExpiries({
+    clientIds,
+    horizonDays,
+    includeExpiredDays: 15,
+  });
+  res.json({
+    count: rows.length,
+    due_soon: rows.filter((x) => x.days_before >= 0 && x.days_before <= 3).length,
+    expired: rows.filter((x) => x.days_before < 0).length,
+    items: rows,
+  });
 });
 
 /** Lightweight dashboard counts */

@@ -67,7 +67,8 @@ export default function AdminExpiryReminders() {
           <p className="text-sm text-slate-600 mt-1 max-w-3xl">
             WhatsApp reminders for Driving license, RC, Insurance, PUC, Fitness, Tax, Permit and related
             documents — 1 month, 15 days, then daily in the last 7 days. Site manager is notified 1 day
-            before if the renewed document is not yet admin-approved.
+            before if the renewed document is not yet admin-approved. Site managers also receive email
+            from 3 days before expiry through the expiry date for their associated vehicles.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
