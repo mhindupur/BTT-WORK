@@ -8,7 +8,6 @@ import DocumentPreviewPanel, { previewFromFile } from "../../components/Document
 import { RcBookUploadField } from "../../components/RcBookPanel";
 import VehicleInfoFields from "../../components/VehicleInfoFields";
 import VehicleSavedDocsEditor from "../../components/VehicleSavedDocsEditor";
-import DriverSavedDocsEditor from "../../components/DriverSavedDocsEditor";
 import { APPROVAL_STATUS_LABEL, VEHICLE_DOC_SECTIONS } from "../../constants/vehicleDocs";
 import {
   detailsFromVehicleRow,
@@ -216,13 +215,24 @@ export default function AdminVehicles() {
       setEditDocs([]);
       return [];
     }
-    const { data } = await api.get(`/admin/vehicles/${vehicleId}/documents`);
+    const { data } = await api.get(`/admin/vehicles/${vehicleId}/documents`, {
+      params: { history: 1 },
+    });
     const docs = Array.isArray(data) ? data : [];
-    setEditDocs(docs);
+    setEditDocs(docs.filter((d) => Number(d.is_current) === 1 || ["DL", "POLICE", "DPHOTO", "DAADHAAR"].includes(String(d.doc_type || "").toUpperCase())));
+    const applyLegacyDl = (form) => {
+      if (!form) return form;
+      const next = hydrateFormFromSavedDocs(form, docs, mediaUrl);
+      if (!next.driver_license_preview_url && form.driver_license_preview_url) {
+        next.driver_license_preview_url = form.driver_license_preview_url;
+        next.driver_license_saved_name = form.driver_license_saved_name || next.driver_license_saved_name;
+      }
+      return next;
+    };
     if (baseForm) {
-      setEditing(hydrateFormFromSavedDocs(baseForm, docs, mediaUrl));
+      setEditing(applyLegacyDl(baseForm));
     } else {
-      setEditing((prev) => (prev ? hydrateFormFromSavedDocs(prev, docs, mediaUrl) : prev));
+      setEditing((prev) => applyLegacyDl(prev));
     }
     return docs;
   }
@@ -778,16 +788,6 @@ export default function AdminVehicles() {
                     ) : null}
 
                     <VehicleSavedDocsEditor
-                      docs={editDocs}
-                      busy={editDocsBusy}
-                      error={editDocsErr}
-                      onUpload={(docType, file, expiry) =>
-                        uploadEditDoc(docType, file, expiry).catch(console.error)
-                      }
-                      onShowPreview={setEditPreview}
-                    />
-
-                    <DriverSavedDocsEditor
                       docs={editDocs}
                       busy={editDocsBusy}
                       error={editDocsErr}

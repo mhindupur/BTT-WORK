@@ -120,7 +120,7 @@ function FileWithPreview({
     }
   }
 
-  const shownName = file?.name || existingName || "";
+  const shownName = file?.name || existingName || (url ? "Uploaded document" : "");
 
   return (
     <div>
