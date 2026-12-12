@@ -395,17 +395,37 @@ admin.post("/:id/approve", async (req, res) => {
   const today = new Date();
   const regProof = existing.registered_date || existing.registration_date || null;
   const hasRc = currentDocs.some((d) => String(d.doc_type || "").toUpperCase() === "RC");
+  // One row per doc_type (listDocs can surface legacy driver rows alongside is_current).
+  const byType = new Map();
+  for (const d of currentDocs) {
+    if (!d?.file_path) continue;
+    const dtype = String(d.doc_type || "").toUpperCase();
+    if (!dtype) continue;
+    const prev = byType.get(dtype);
+    if (!prev) {
+      byType.set(dtype, d);
+      continue;
+    }
+    const score = Number(d.is_current) === 1 ? 1 : 0;
+    const prevScore = Number(prev.is_current) === 1 ? 1 : 0;
+    if (score > prevScore || (score === prevScore && Number(d.id) > Number(prev.id))) {
+      byType.set(dtype, d);
+    }
+  }
   // While RC covers FC (≤2y) / PUC (≤1y), those docs are not required for approval.
-  const notVerified = currentDocs.filter((d) => {
+  // Optional OTHER never blocks vehicle approve.
+  const notVerified = [...byType.values()].filter((d) => {
     if (d.status === "approved") return false;
     const dtype = String(d.doc_type || "").toUpperCase();
+    if (dtype === "OTHER") return false;
     if (dtype === "FC" && hasRc && rcCoversFitness(regProof, today)) return false;
     if (dtype === "PUC" && hasRc && rcCoversPuc(regProof, today)) return false;
     return true;
   });
   if (notVerified.length) {
+    const names = notVerified.map((d) => String(d.doc_type || "").toUpperCase()).join(", ");
     return res.status(400).json({
-      error: `Verify OK on every uploaded document before approving (${notVerified.length} still pending or rejected)`,
+      error: `Verify OK on every uploaded document before approving (${notVerified.length} still pending or rejected: ${names})`,
     });
   }
   // Backfill auto FC/PUC expiry from Registered Date when RC covers and values are empty.

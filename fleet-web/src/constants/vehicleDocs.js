@@ -83,6 +83,48 @@ export const VEHICLE_DOC_SECTIONS = [
 export const PRIMARY_DOC_SECTIONS = VEHICLE_DOC_SECTIONS.filter((s) => !s.optional);
 export const OPTIONAL_DOC_SECTIONS = VEHICLE_DOC_SECTIONS.filter((s) => s.optional);
 
+/** Driver induction files stored on vehicle_documents — shown on admin approval checklist. */
+export const DRIVER_DOC_SECTIONS = [
+  {
+    type: "DL",
+    title: "Driving licence (DL)",
+    short: "Driver licence",
+    needsExpiry: true,
+    optional: false,
+  },
+  {
+    type: "POLICE",
+    title: "Police verification",
+    short: "Police verification",
+    needsExpiry: true,
+    optional: false,
+  },
+  {
+    type: "DPHOTO",
+    title: "Driver photo",
+    short: "Driver display picture",
+    needsExpiry: false,
+    optional: false,
+  },
+  {
+    type: "DAADHAAR",
+    title: "Driver Aadhaar",
+    short: "Driver Aadhaar",
+    needsExpiry: false,
+    optional: false,
+  },
+];
+
+export function docSectionTitle(type) {
+  const t = String(type || "").toUpperCase();
+  return (
+    VEHICLE_DOC_SECTIONS.find((s) => s.type === t)?.title ||
+    DRIVER_DOC_SECTIONS.find((s) => s.type === t)?.title ||
+    t ||
+    "Document"
+  );
+}
+
 export const DOC_STATUS_LABEL = {
   pending: "Waiting for admin",
   approved: "Verified by admin",

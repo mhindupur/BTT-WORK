@@ -3,7 +3,12 @@ import api, { mediaUrl } from "../../api";
 import DonutChart from "../../components/DonutChart";
 import ListToolbar from "../../components/ListToolbar";
 import ResizableSplit from "../../components/ResizableSplit";
-import { DOC_STATUS_LABEL, VEHICLE_DOC_SECTIONS } from "../../constants/vehicleDocs";
+import {
+  DOC_STATUS_LABEL,
+  DRIVER_DOC_SECTIONS,
+  VEHICLE_DOC_SECTIONS,
+  docSectionTitle,
+} from "../../constants/vehicleDocs";
 import { ownershipLabel } from "../../constants/vehicleFields";
 import { useLayoutChrome } from "../../layoutChrome";
 import { downloadExcel, excelStamp } from "../../utils/exportExcel";
@@ -13,6 +18,34 @@ import {
   fitnessUploadRequired,
   pucUploadRequired,
 } from "../../utils/vehicleReg";
+
+/** One current row per doc_type (prefer is_current, then highest id). */
+function uniqueDocsByType(docs) {
+  const map = new Map();
+  for (const d of docs || []) {
+    if (!d) continue;
+    const t = String(d.doc_type || "").toUpperCase();
+    if (!t) continue;
+    const prev = map.get(t);
+    if (!prev) {
+      map.set(t, d);
+      continue;
+    }
+    const curScore = Number(d.is_current) === 1 ? 1 : 0;
+    const prevScore = Number(prev.is_current) === 1 ? 1 : 0;
+    if (curScore > prevScore || (curScore === prevScore && Number(d.id) > Number(prev.id))) {
+      map.set(t, d);
+    }
+  }
+  return [...map.values()];
+}
+
+function isRcCoveredDocType(type, rcCoversFc, rcCoversPuc) {
+  const t = String(type || "").toUpperCase();
+  if (t === "FC" && rcCoversFc) return true;
+  if (t === "PUC" && rcCoversPuc) return true;
+  return false;
+}
 
 const APPROVAL_LABEL = {
   approved: "Approved",
@@ -84,8 +117,14 @@ export default function AdminVehicleApprovals() {
       if (prev && docs.some((d) => Number(d.id) === Number(prev.id))) {
         return docs.find((d) => Number(d.id) === Number(prev.id)) || prev;
       }
-      const pending = docs.find((d) => d.status === "pending");
-      return pending || docs[0];
+      // Prefer a pending doc that still blocks Approve (driver docs included).
+      const pending = docs.find((d) => {
+        if (d.status !== "pending" || !d.file_path) return false;
+        const t = String(d.doc_type || "").toUpperCase();
+        if (t === "OTHER" || t === "FC" || t === "PUC") return false;
+        return true;
+      });
+      return pending || docs.find((d) => d.status === "pending") || docs[0];
     });
   }, [docs]);
 
@@ -96,23 +135,31 @@ export default function AdminVehicleApprovals() {
   const rcCoversFc = Boolean(regForProof) && !fcUploadNeeded;
   const rcCoversPuc = Boolean(regForProof) && !pucUploadNeeded;
 
-  /** Uploaded docs that admin must Verify OK — skip FC/PUC while RC covers them. */
+  const uniqueDocs = useMemo(() => uniqueDocsByType(docs), [docs]);
+
+  /**
+   * Uploaded docs that admin must Verify OK before Approve.
+   * - One row per doc_type
+   * - Skip FC/PUC while RC covers registration age
+   * - Skip optional OTHER (upload is optional; do not block vehicle approve)
+   */
   const docsNeedingVerify = useMemo(() => {
-    return docs.filter((d) => {
-      if (!d) return false;
+    return uniqueDocs.filter((d) => {
       const t = String(d.doc_type || "").toUpperCase();
-      if (t === "FC" && rcCoversFc) return false;
-      if (t === "PUC" && rcCoversPuc) return false;
+      if (!d.file_path) return false;
+      if (isRcCoveredDocType(t, rcCoversFc, rcCoversPuc)) return false;
+      if (t === "OTHER") return false;
       return true;
     });
-  }, [docs, rcCoversFc, rcCoversPuc]);
+  }, [uniqueDocs, rcCoversFc, rcCoversPuc]);
 
   const verifiedOkCount = docsNeedingVerify.filter((d) => d.status === "approved").length;
+  const pendingVerifyDocs = docsNeedingVerify.filter((d) => d.status !== "approved");
   const allDocsVerifiedOk =
-    docsNeedingVerify.length > 0 && docsNeedingVerify.every((d) => d.status === "approved");
+    docsNeedingVerify.length > 0 && pendingVerifyDocs.length === 0;
 
   const checklistSections = useMemo(() => {
-    return VEHICLE_DOC_SECTIONS.map((section) => {
+    const vehicleSections = VEHICLE_DOC_SECTIONS.map((section) => {
       if (section.type === "FC" && rcCoversFc) {
         return {
           ...section,
@@ -131,7 +178,14 @@ export default function AdminVehicleApprovals() {
       }
       return section;
     });
-  }, [regForProof, rcCoversFc, rcCoversPuc]);
+    // Always surface uploaded driver docs so Verify OK is reachable on this screen.
+    const uploadedTypes = new Set(uniqueDocs.map((d) => String(d.doc_type || "").toUpperCase()));
+    const driverSections = DRIVER_DOC_SECTIONS.filter((s) => uploadedTypes.has(s.type)).map((s) => ({
+      ...s,
+      group: "driver",
+    }));
+    return [...vehicleSections, ...driverSections];
+  }, [regForProof, rcCoversFc, rcCoversPuc, uniqueDocs]);
 
   const filteredRows = useMemo(() => {
     return rows.filter((r) =>
@@ -169,11 +223,11 @@ export default function AdminVehicleApprovals() {
 
   const docsByType = useMemo(() => {
     const map = {};
-    for (const d of docs) {
-      if (!map[d.doc_type]) map[d.doc_type] = d;
+    for (const d of uniqueDocs) {
+      map[String(d.doc_type || "").toUpperCase()] = d;
     }
     return map;
-  }, [docs]);
+  }, [uniqueDocs]);
 
   async function approve() {
     if (!selectedId) return;
@@ -216,6 +270,21 @@ export default function AdminVehicleApprovals() {
       await loadDocs(selectedId);
     } catch (ex) {
       setErr(ex.response?.data?.error || ex.message);
+    }
+  }
+
+  async function verifyAllPending() {
+    const pending = pendingVerifyDocs.filter((d) => d.status === "pending");
+    if (!pending.length) return;
+    setErr("");
+    try {
+      for (const d of pending) {
+        await api.post(`/admin/vehicles/documents/${d.id}/approve`);
+      }
+      await loadDocs(selectedId);
+    } catch (ex) {
+      setErr(ex.response?.data?.error || ex.message);
+      await loadDocs(selectedId).catch(() => {});
     }
   }
 
@@ -351,9 +420,18 @@ export default function AdminVehicleApprovals() {
                           ? selected.puc_expiry
                           : null;
                     const coveredExpiry = section.autoExpiry || dateStr(vehicleExpiry);
+                    const showDriverHeading =
+                      section.group === "driver" &&
+                      section.type ===
+                        checklistSections.find((s) => s.group === "driver")?.type;
                     return (
+                      <div key={section.type}>
+                      {showDriverHeading ? (
+                        <h3 className="font-bold text-btt-navy text-sm sticky top-0 bg-btt-soft/95 py-1 z-10 mt-2">
+                          Driver documents
+                        </h3>
+                      ) : null}
                       <div
-                        key={section.type}
                         className={`rounded-xl border-2 p-3 bg-white ${
                           active
                             ? "border-btt-blue bg-btt-sky/40"
@@ -439,6 +517,7 @@ export default function AdminVehicleApprovals() {
                           )}
                         </div>
                       </div>
+                      </div>
                     );
                   })}
                 </div>
@@ -455,11 +534,28 @@ export default function AdminVehicleApprovals() {
                     placeholder="Example: Insurance expired / RC unclear"
                   />
                   {!allDocsVerifiedOk ? (
-                    <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2">
-                      Click Verify OK on each uploaded document ({verifiedOkCount}/{docsNeedingVerify.length})
-                      before Approve is enabled
-                      {rcCoversFc || rcCoversPuc ? " (FC/PUC skipped while RC covers)" : ""}.
-                    </p>
+                    <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2 space-y-2">
+                      <p>
+                        Click Verify OK on each uploaded document ({verifiedOkCount}/
+                        {docsNeedingVerify.length}) before Approve is enabled
+                        {rcCoversFc || rcCoversPuc ? " · FC/PUC skipped (RC covers)" : ""}.
+                      </p>
+                      {pendingVerifyDocs.length ? (
+                        <p className="font-semibold">
+                          Still pending:{" "}
+                          {pendingVerifyDocs.map((d) => docSectionTitle(d.doc_type)).join(", ")}
+                        </p>
+                      ) : null}
+                      {pendingVerifyDocs.some((d) => d.status === "pending") ? (
+                        <button
+                          type="button"
+                          onClick={verifyAllPending}
+                          className="px-2.5 py-1.5 rounded-lg bg-green-700 text-white text-xs font-semibold"
+                        >
+                          Verify OK on all pending
+                        </button>
+                      ) : null}
+                    </div>
                   ) : null}
                   <div className="flex flex-wrap gap-2">
                     <button
