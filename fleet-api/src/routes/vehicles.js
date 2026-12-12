@@ -5,7 +5,12 @@ import fs from "fs";
 import { resolveUploadRoot } from "../loadEnv.js";
 import { query, queryOne, execute } from "../db.js";
 import { requireAuth, requireAdmin, requireSiteManager } from "../middleware/auth.js";
-import { normalizeVehicleRegistration, rcCoversFitness, rcCoversPuc } from "../utils/vehicleReg.js";
+import {
+  addYearsMinusOneDay,
+  normalizeVehicleRegistration,
+  rcCoversFitness,
+  rcCoversPuc,
+} from "../utils/vehicleReg.js";
 import { assertVehicleSla, SLA_SELECT } from "../utils/vehicleSla.js";
 import { isValidDocType, VEHICLE_DOC_TYPES, DOC_TYPE_VEHICLE_DATE } from "../constants/vehicleDocs.js";
 import {
@@ -387,11 +392,41 @@ admin.post("/:id/approve", async (req, res) => {
   if (!currentDocs.length) {
     return res.status(400).json({ error: "No documents uploaded — cannot approve" });
   }
-  const notVerified = currentDocs.filter((d) => d.status !== "approved");
+  const today = new Date();
+  const regProof = existing.registered_date || existing.registration_date || null;
+  const hasRc = currentDocs.some((d) => String(d.doc_type || "").toUpperCase() === "RC");
+  // While RC covers FC (≤2y) / PUC (≤1y), those docs are not required for approval.
+  const notVerified = currentDocs.filter((d) => {
+    if (d.status === "approved") return false;
+    const dtype = String(d.doc_type || "").toUpperCase();
+    if (dtype === "FC" && hasRc && rcCoversFitness(regProof, today)) return false;
+    if (dtype === "PUC" && hasRc && rcCoversPuc(regProof, today)) return false;
+    return true;
+  });
   if (notVerified.length) {
     return res.status(400).json({
       error: `Verify OK on every uploaded document before approving (${notVerified.length} still pending or rejected)`,
     });
+  }
+  // Backfill auto FC/PUC expiry from Registered Date when RC covers and values are empty.
+  const patches = [];
+  const patchVals = [];
+  if (regProof && hasRc && rcCoversFitness(regProof, today)) {
+    const autoFc = addYearsMinusOneDay(regProof, 2);
+    if (autoFc && !existing.fitness_expiry) {
+      patches.push("fitness_expiry=?");
+      patchVals.push(autoFc);
+    }
+  }
+  if (regProof && hasRc && rcCoversPuc(regProof, today)) {
+    const autoPuc = addYearsMinusOneDay(regProof, 1);
+    if (autoPuc && !existing.puc_expiry) {
+      patches.push("puc_expiry=?");
+      patchVals.push(autoPuc);
+    }
+  }
+  if (patches.length) {
+    await execute(`UPDATE vehicles SET ${patches.join(", ")} WHERE id=?`, [...patchVals, id]);
   }
   await execute(
     `UPDATE vehicles SET approval_status='approved', reviewed_by_user_id=?, reviewed_at=NOW(),
@@ -915,10 +950,30 @@ sm.post("/:id/submit", async (req, res) => {
     }
   }
 
+  // Persist auto FC/PUC expiry from Registered Date when RC covers (read-only on forms).
+  const expiryPatches = [];
+  const expiryVals = [];
+  if (regProof && hasRc && rcCoversFitness(regProof, today)) {
+    const autoFc = addYearsMinusOneDay(regProof, 2);
+    if (autoFc) {
+      expiryPatches.push("fitness_expiry=?");
+      expiryVals.push(autoFc);
+    }
+  }
+  if (regProof && hasRc && rcCoversPuc(regProof, today)) {
+    const autoPuc = addYearsMinusOneDay(regProof, 1);
+    if (autoPuc) {
+      expiryPatches.push("puc_expiry=?");
+      expiryVals.push(autoPuc);
+    }
+  }
+
   await execute(
     `UPDATE vehicles SET approval_status='pending_review', submitted_at=NOW(),
-      submitted_by_site_manager_id=?, rejection_note=NULL WHERE id=?`,
-    [smRow.id, existing.id]
+      submitted_by_site_manager_id=?, rejection_note=NULL${
+        expiryPatches.length ? `, ${expiryPatches.join(", ")}` : ""
+      } WHERE id=?`,
+    [smRow.id, ...expiryVals, existing.id]
   );
 
   const smUser = await queryOne("SELECT full_name FROM users WHERE id = ?", [req.user.id]);

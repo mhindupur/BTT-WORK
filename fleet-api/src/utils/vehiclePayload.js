@@ -4,6 +4,7 @@
  */
 
 import { queryOne } from "../db.js";
+import { addYearsMinusOneDay, rcCoversFitness, rcCoversPuc } from "./vehicleReg.js";
 
 export async function resolveVehicleType(body, existing = {}) {
   let typeId =
@@ -356,6 +357,16 @@ export function pickVehicleFields(body, existing = {}) {
   }
   if (Object.prototype.hasOwnProperty.call(body, "is_active")) {
     out.is_active = body.is_active ? 1 : 0;
+  }
+  // While RC covers FC/PUC windows, force auto expiry (Registered Date + N years − 1 day).
+  const regProof = out.registered_date || out.registration_date || null;
+  if (regProof && rcCoversFitness(regProof)) {
+    const autoFc = addYearsMinusOneDay(regProof, 2);
+    if (autoFc) out.fitness_expiry = autoFc;
+  }
+  if (regProof && rcCoversPuc(regProof)) {
+    const autoPuc = addYearsMinusOneDay(regProof, 1);
+    if (autoPuc) out.puc_expiry = autoPuc;
   }
   return out;
 }

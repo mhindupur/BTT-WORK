@@ -5,15 +5,22 @@ import {
   UPLOAD_ACCEPT_DOCS,
   previewFromFile,
 } from "./DocumentPreviewPanel";
+import {
+  addYearsMinusOneDay,
+  fitnessUploadRequired,
+  pucUploadRequired,
+} from "../utils/vehicleReg";
 
 /**
  * One row per vehicle document type: current file + upload + preview (enabled only when a file exists).
  * Replaces separate "list" and "replace/upload" grids on admin edit.
+ * FC/PUC rows are omitted while RC covers them (Registered Date windows).
  */
 export default function VehicleSavedDocsEditor({
   docs = [],
   busy = false,
   error = "",
+  registeredDate = "",
   onUpload,
   onShowPreview,
 }) {
@@ -21,6 +28,17 @@ export default function VehicleSavedDocsEditor({
   for (const d of docs) {
     if (!byType[d.doc_type]) byType[d.doc_type] = d;
   }
+
+  const reg = registeredDate || "";
+  const fcNeeded = fitnessUploadRequired(reg);
+  const pucNeeded = pucUploadRequired(reg);
+  const sections = PRIMARY_DOC_SECTIONS.filter((s) => {
+    if (s.type === "FC" && reg && !fcNeeded) return false;
+    if (s.type === "PUC" && reg && !pucNeeded) return false;
+    return true;
+  });
+  const rcCoversFc = Boolean(reg) && !fcNeeded;
+  const rcCoversPuc = Boolean(reg) && !pucNeeded;
 
   function previewDoc(doc, title) {
     if (!doc?.file_path) return;
@@ -39,9 +57,20 @@ export default function VehicleSavedDocsEditor({
         Preview (eye) is enabled only when a file exists. Choose a file to upload or replace; it
         appears in the right panel.
       </p>
+      {(rcCoversFc || rcCoversPuc) && (
+        <p className="text-xs text-slate-600 rounded-lg border border-slate-200 bg-white px-3 py-2">
+          {rcCoversFc
+            ? `FC upload not required — RC covers until ${addYearsMinusOneDay(reg, 2)}.`
+            : null}
+          {rcCoversFc && rcCoversPuc ? " " : null}
+          {rcCoversPuc
+            ? `PUC upload not required — RC covers until ${addYearsMinusOneDay(reg, 1)}.`
+            : null}
+        </p>
+      )}
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
       <div className="space-y-2">
-        {PRIMARY_DOC_SECTIONS.map((s) => {
+        {sections.map((s) => {
           const doc = byType[s.type];
           const hasFile = Boolean(doc?.file_path);
           return (

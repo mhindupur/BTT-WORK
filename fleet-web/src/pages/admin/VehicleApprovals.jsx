@@ -8,6 +8,11 @@ import { ownershipLabel } from "../../constants/vehicleFields";
 import { useLayoutChrome } from "../../layoutChrome";
 import { downloadExcel, excelStamp } from "../../utils/exportExcel";
 import { matchSearch } from "../../utils/listFilter";
+import {
+  addYearsMinusOneDay,
+  fitnessUploadRequired,
+  pucUploadRequired,
+} from "../../utils/vehicleReg";
 
 const APPROVAL_LABEL = {
   approved: "Approved",
@@ -84,12 +89,49 @@ export default function AdminVehicleApprovals() {
     });
   }, [docs]);
 
-  const uploadedDocs = useMemo(() => docs.filter(Boolean), [docs]);
-  const verifiedOkCount = uploadedDocs.filter((d) => d.status === "approved").length;
-  const allDocsVerifiedOk =
-    uploadedDocs.length > 0 && uploadedDocs.every((d) => d.status === "approved");
-
   const selected = rows.find((r) => Number(r.id) === Number(selectedId));
+  const regForProof = selected?.registered_date || selected?.registration_date || "";
+  const fcUploadNeeded = fitnessUploadRequired(regForProof);
+  const pucUploadNeeded = pucUploadRequired(regForProof);
+  const rcCoversFc = Boolean(regForProof) && !fcUploadNeeded;
+  const rcCoversPuc = Boolean(regForProof) && !pucUploadNeeded;
+
+  /** Uploaded docs that admin must Verify OK — skip FC/PUC while RC covers them. */
+  const docsNeedingVerify = useMemo(() => {
+    return docs.filter((d) => {
+      if (!d) return false;
+      const t = String(d.doc_type || "").toUpperCase();
+      if (t === "FC" && rcCoversFc) return false;
+      if (t === "PUC" && rcCoversPuc) return false;
+      return true;
+    });
+  }, [docs, rcCoversFc, rcCoversPuc]);
+
+  const verifiedOkCount = docsNeedingVerify.filter((d) => d.status === "approved").length;
+  const allDocsVerifiedOk =
+    docsNeedingVerify.length > 0 && docsNeedingVerify.every((d) => d.status === "approved");
+
+  const checklistSections = useMemo(() => {
+    return VEHICLE_DOC_SECTIONS.map((section) => {
+      if (section.type === "FC" && rcCoversFc) {
+        return {
+          ...section,
+          rcCovered: true,
+          optional: true,
+          autoExpiry: addYearsMinusOneDay(regForProof, 2),
+        };
+      }
+      if (section.type === "PUC" && rcCoversPuc) {
+        return {
+          ...section,
+          rcCovered: true,
+          optional: true,
+          autoExpiry: addYearsMinusOneDay(regForProof, 1),
+        };
+      }
+      return section;
+    });
+  }, [regForProof, rcCoversFc, rcCoversPuc]);
 
   const filteredRows = useMemo(() => {
     return rows.filter((r) =>
@@ -274,6 +316,10 @@ export default function AdminVehicleApprovals() {
                     </div>
                   </div>
                   <div>
+                    <span className="text-slate-500">Registered date</span>
+                    <div className="font-semibold text-sm">{dateStr(regForProof)}</div>
+                  </div>
+                  <div>
                     <span className="text-slate-500">Engine</span>
                     <div className="font-semibold font-mono">{selected.engine_number || "—"}</div>
                   </div>
@@ -283,35 +329,56 @@ export default function AdminVehicleApprovals() {
                   </div>
                 </div>
 
+                {(rcCoversFc || rcCoversPuc) && (
+                  <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                    RC Book covers{" "}
+                    {[rcCoversFc ? "FC" : null, rcCoversPuc ? "PUC" : null].filter(Boolean).join(" and ")}
+                    {" "}for this registration age — separate upload not required for approval.
+                  </p>
+                )}
+
                 <div className="space-y-2">
                   <h3 className="font-bold text-btt-navy text-sm sticky top-0 bg-btt-soft/95 py-1 z-10">
                     Documents checklist
                   </h3>
-                  {VEHICLE_DOC_SECTIONS.map((section) => {
+                  {checklistSections.map((section) => {
                     const d = docsByType[section.type];
                     const active = previewDoc?.id === d?.id;
+                    const vehicleExpiry =
+                      section.type === "FC"
+                        ? selected.fitness_expiry
+                        : section.type === "PUC"
+                          ? selected.puc_expiry
+                          : null;
+                    const coveredExpiry = section.autoExpiry || dateStr(vehicleExpiry);
                     return (
                       <div
                         key={section.type}
                         className={`rounded-xl border-2 p-3 bg-white ${
                           active
                             ? "border-btt-blue bg-btt-sky/40"
-                            : !d
-                              ? section.optional
-                                ? "border-dashed border-slate-200"
-                                : "border-slate-200"
-                              : d.status === "approved"
-                                ? "border-green-300 bg-green-50/50"
-                                : d.status === "rejected"
-                                  ? "border-red-300 bg-red-50/40"
-                                  : "border-amber-200 bg-amber-50/30"
+                            : section.rcCovered && !d
+                              ? "border-dashed border-slate-200 bg-slate-50/60"
+                              : !d
+                                ? section.optional
+                                  ? "border-dashed border-slate-200"
+                                  : "border-slate-200"
+                                : d.status === "approved"
+                                  ? "border-green-300 bg-green-50/50"
+                                  : d.status === "rejected"
+                                    ? "border-red-300 bg-red-50/40"
+                                    : "border-amber-200 bg-amber-50/30"
                         }`}
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="font-bold text-btt-navy text-sm">
                               {section.title}
-                              {section.optional ? (
+                              {section.rcCovered ? (
+                                <span className="ml-2 text-[10px] font-semibold text-slate-500 uppercase">
+                                  RC covers
+                                </span>
+                              ) : section.optional ? (
                                 <span className="ml-2 text-[10px] font-semibold text-slate-500 uppercase">
                                   Optional
                                 </span>
@@ -323,8 +390,18 @@ export default function AdminVehicleApprovals() {
                                 <div className="text-[11px] mt-0.5 font-semibold text-slate-700">
                                   {DOC_STATUS_LABEL[d.status] || d.status}
                                   {d.expiry_date ? ` · expiry ${dateStr(d.expiry_date)}` : ""}
+                                  {section.rcCovered ? " · optional while RC covers" : ""}
                                 </div>
                               </>
+                            ) : section.rcCovered ? (
+                              <div className="text-xs text-slate-600 mt-1">
+                                Not required — RC accepted as proof until {coveredExpiry || "—"}.
+                                {coveredExpiry ? (
+                                  <span className="block mt-0.5 font-medium text-slate-700">
+                                    Auto expiry (read-only): {coveredExpiry}
+                                  </span>
+                                ) : null}
+                              </div>
                             ) : (
                               <div className="text-xs text-slate-500 mt-1">
                                 {section.optional ? "Not uploaded (optional)" : "Not uploaded"}
@@ -379,8 +456,9 @@ export default function AdminVehicleApprovals() {
                   />
                   {!allDocsVerifiedOk ? (
                     <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2">
-                      Click Verify OK on each uploaded document ({verifiedOkCount}/{uploadedDocs.length}) before
-                      Approve is enabled.
+                      Click Verify OK on each uploaded document ({verifiedOkCount}/{docsNeedingVerify.length})
+                      before Approve is enabled
+                      {rcCoversFc || rcCoversPuc ? " (FC/PUC skipped while RC covers)" : ""}.
                     </p>
                   ) : null}
                   <div className="flex flex-wrap gap-2">

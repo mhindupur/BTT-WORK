@@ -791,6 +791,7 @@ export default function AdminVehicles() {
                       docs={editDocs}
                       busy={editDocsBusy}
                       error={editDocsErr}
+                      registeredDate={editing?.registered_date || editing?.registration_date || ""}
                       onUpload={(docType, file, expiry) =>
                         uploadEditDoc(docType, file, expiry).catch(console.error)
                       }
