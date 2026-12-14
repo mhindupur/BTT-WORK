@@ -56,12 +56,15 @@ r.get("/summary", async (req, res) => {
     [sm.id]
   );
 
+  // Only current document rows — superseded rejected history must not keep "Action needed" alive
+  // after the site manager re-uploads and admin approves the replacement.
   const rejectedDocs = await query(
     `SELECT vd.id, vd.doc_type, vd.rejection_note, vd.original_filename, vd.reviewed_at,
             v.id AS vehicle_id, v.registration_number
      FROM vehicle_documents vd
      JOIN vehicles v ON v.id = vd.vehicle_id
      WHERE vd.status = 'rejected'
+       AND vd.is_current = 1
        AND (
          v.submitted_by_site_manager_id = ?
          OR v.id IN (SELECT vehicle_id FROM vehicle_site_managers WHERE site_manager_id = ?)
@@ -82,12 +85,16 @@ r.get("/summary", async (req, res) => {
 
   const attentionVehicles = await query(
     `SELECT v.id, v.registration_number, v.approval_status, v.rejection_note,
-            (SELECT COUNT(*) FROM vehicle_documents vd WHERE vd.vehicle_id = v.id AND vd.status='rejected') AS rejected_docs
+            (SELECT COUNT(*) FROM vehicle_documents vd
+              WHERE vd.vehicle_id = v.id AND vd.status='rejected' AND vd.is_current = 1) AS rejected_docs
      FROM vehicles v
      WHERE ${vehicleScope}
        AND (
          v.approval_status = 'rejected'
-         OR EXISTS (SELECT 1 FROM vehicle_documents vd WHERE vd.vehicle_id = v.id AND vd.status='rejected')
+         OR EXISTS (
+           SELECT 1 FROM vehicle_documents vd
+           WHERE vd.vehicle_id = v.id AND vd.status='rejected' AND vd.is_current = 1
+         )
        )
      ORDER BY v.updated_at DESC
      LIMIT 15`,
