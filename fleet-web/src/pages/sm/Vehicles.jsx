@@ -26,10 +26,18 @@ import {
 } from "../../utils/vehicleReg";
 import {
   APPROVAL_STATUS_LABEL,
+  DRIVER_DOC_SECTIONS,
   OPTIONAL_DOC_SECTIONS,
   PRIMARY_DOC_SECTIONS,
   VEHICLE_DOC_SECTIONS,
 } from "../../constants/vehicleDocs";
+
+/** All sections the SM document wizard can open (vehicle + driver + optional). */
+const SM_UPLOAD_SECTIONS = [
+  ...PRIMARY_DOC_SECTIONS,
+  ...DRIVER_DOC_SECTIONS,
+  ...OPTIONAL_DOC_SECTIONS,
+];
 
 const STATUS_BADGE = {
   draft: "bg-slate-100 text-slate-800",
@@ -113,7 +121,11 @@ export default function SmVehicles() {
   }, [regForProof]);
 
   const activeSections = useMemo(
-    () => (includeOptional ? [...requiredDocSections, ...OPTIONAL_DOC_SECTIONS] : requiredDocSections),
+    () => [
+      ...requiredDocSections,
+      ...DRIVER_DOC_SECTIONS,
+      ...(includeOptional ? OPTIONAL_DOC_SECTIONS : []),
+    ],
     [includeOptional, requiredDocSections]
   );
 
@@ -169,7 +181,7 @@ export default function SmVehicles() {
       return;
     }
     const next = {};
-    for (const s of VEHICLE_DOC_SECTIONS) {
+    for (const s of [...VEHICLE_DOC_SECTIONS, ...DRIVER_DOC_SECTIONS]) {
       if (!s.needsExpiry) continue;
       const fromDoc = docs.find((d) => d.doc_type === s.type);
       const fromVehicle = s.vehicleDateField ? selected[s.vehicleDateField] : null;
@@ -218,6 +230,9 @@ export default function SmVehicles() {
   }
 
   const uploadedPrimary = requiredDocSections.filter((s) => docsByType[s.type]).length;
+  const uploadedDriver = DRIVER_DOC_SECTIONS.filter(
+    (s) => docsByType[s.type] && docsByType[s.type]?.status !== "rejected"
+  ).length;
   const currentSection = activeSections[Math.min(docStep, Math.max(activeSections.length - 1, 0))];
 
   useEffect(() => {
@@ -526,15 +541,14 @@ export default function SmVehicles() {
               <div>{selected.rejection_note}</div>
             </div>
           ) : null}
-          {PRIMARY_DOC_SECTIONS.concat(OPTIONAL_DOC_SECTIONS)
-            .map((s) => docsByType[s.type])
+          {SM_UPLOAD_SECTIONS.map((s) => docsByType[s.type])
             .filter((d) => d && d.status === "rejected").length > 0 ? (
             <div className="p-3 rounded-xl bg-red-50 border border-red-200 space-y-2">
               <div className="font-bold text-xs uppercase tracking-wide text-red-900">
                 Documents rejected — fix and re-upload
               </div>
               <ul className="space-y-2">
-                {PRIMARY_DOC_SECTIONS.concat(OPTIONAL_DOC_SECTIONS).map((s) => {
+                {SM_UPLOAD_SECTIONS.map((s) => {
                   const d = docsByType[s.type];
                   if (!d || d.status !== "rejected") return null;
                   return (
@@ -558,7 +572,7 @@ export default function SmVehicles() {
                           if (idx >= 0) setDocStep(idx);
                           else if (s.optional) {
                             setIncludeOptional(true);
-                            setDocStep(PRIMARY_DOC_SECTIONS.length);
+                            setDocStep(requiredDocSections.length + DRIVER_DOC_SECTIONS.length);
                           }
                         }}
                       >
@@ -598,6 +612,9 @@ export default function SmVehicles() {
           </div>
           <div className="text-sm font-semibold text-slate-700">
             Required docs: {uploadedPrimary}/{requiredDocSections.length}
+            <span className="ml-2 font-normal text-slate-600">
+              · Driver docs: {uploadedDriver}/{DRIVER_DOC_SECTIONS.length}
+            </span>
             {regForProof && !fitnessUploadRequired(regForProof) ? (
               <span className="ml-2 font-normal text-slate-500">· RC covers FC</span>
             ) : null}
@@ -672,7 +689,7 @@ export default function SmVehicles() {
             className="w-full py-2 text-sm font-semibold text-btt-accent"
             onClick={() => {
               setIncludeOptional(true);
-              setDocStep(PRIMARY_DOC_SECTIONS.length);
+              setDocStep(requiredDocSections.length + DRIVER_DOC_SECTIONS.length);
             }}
           >
             + Add optional Other document

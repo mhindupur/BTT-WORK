@@ -83,26 +83,31 @@ export const VEHICLE_DOC_SECTIONS = [
 export const PRIMARY_DOC_SECTIONS = VEHICLE_DOC_SECTIONS.filter((s) => !s.optional);
 export const OPTIONAL_DOC_SECTIONS = VEHICLE_DOC_SECTIONS.filter((s) => s.optional);
 
-/** Driver induction files stored on vehicle_documents — shown on admin approval checklist. */
+/** Driver induction files stored on vehicle_documents — SM upload + admin checklist. */
 export const DRIVER_DOC_SECTIONS = [
   {
     type: "DL",
     title: "Driving licence (DL)",
     short: "Driver licence",
+    help: "Upload a clear scan/photo of the driving licence. Re-upload here if admin rejects it.",
     needsExpiry: true,
+    vehicleDateField: "driver_license_expiry",
     optional: false,
   },
   {
     type: "POLICE",
     title: "Police verification",
     short: "Police verification",
+    help: "Police verification certificate for the driver. Re-upload here if admin rejects it.",
     needsExpiry: true,
+    vehicleDateField: "driver_police_verification_expiry",
     optional: false,
   },
   {
     type: "DPHOTO",
     title: "Driver photo",
     short: "Driver display picture",
+    help: "Clear recent photo of the driver.",
     needsExpiry: false,
     optional: false,
   },
@@ -110,6 +115,7 @@ export const DRIVER_DOC_SECTIONS = [
     type: "DAADHAAR",
     title: "Driver Aadhaar",
     short: "Driver Aadhaar",
+    help: "Driver Aadhaar card or masked Aadhaar copy.",
     needsExpiry: false,
     optional: false,
   },
