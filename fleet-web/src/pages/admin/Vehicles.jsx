@@ -20,7 +20,13 @@ import { isExpiryAfterToday } from "../../utils/dateRules";
 import { useLayoutChrome } from "../../layoutChrome";
 import { downloadExcel, excelStamp } from "../../utils/exportExcel";
 import { matchSearch, uniqueOptions } from "../../utils/listFilter";
-import { clientLabel, formatRegInput, isSlaExceeded, normalizeVehicleRegistration } from "../../utils/vehicleReg";
+import {
+  clientLabel,
+  effectiveSlaYears,
+  formatRegInput,
+  isSlaExceeded,
+  normalizeVehicleRegistration,
+} from "../../utils/vehicleReg";
 
 const emptyForm = () => ({
   client_id: "",
@@ -104,6 +110,17 @@ export default function AdminVehicles() {
     () => smForSite(clients, editing?.client_id),
     [clients, editing?.client_id]
   );
+  const formSlaYears = useMemo(() => {
+    const c = clients.find((x) => String(x.id) === String(form.client_id));
+    return effectiveSlaYears(c?.sla_max_age_years);
+  }, [clients, form.client_id]);
+  const editSlaYears = useMemo(() => {
+    if (editing?.sla_max_age_years != null && editing.sla_max_age_years !== "") {
+      return effectiveSlaYears(editing.sla_max_age_years);
+    }
+    const c = clients.find((x) => String(x.id) === String(editing?.client_id));
+    return effectiveSlaYears(c?.sla_max_age_years);
+  }, [clients, editing?.client_id, editing?.sla_max_age_years]);
 
   const siteOptions = useMemo(
     () =>
@@ -464,6 +481,7 @@ export default function AdminVehicles() {
                   onChange={setForm}
                   vehicleTypes={vehicleTypes}
                   gpsVendors={gpsVendors}
+                  slaMaxAgeYears={formSlaYears}
                   onShowPreview={setDocPreview}
                 />
 
@@ -808,6 +826,7 @@ export default function AdminVehicles() {
                       dense
                       showComplianceDocs={false}
                       showExpirySection
+                      slaMaxAgeYears={editSlaYears}
                       onShowPreview={setEditPreview}
                       onPersistDriverDoc={async (spec, file) => {
                         const expiry = spec.expiryKey

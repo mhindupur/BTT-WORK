@@ -40,11 +40,16 @@ async function buildLoginPayload(user) {
   let clientId = null;
   let siteManagerId = null;
   let assignedClientIds = [];
+  let slaMaxAgeYears = null;
   if (user.role === "site_manager") {
     const sm = await queryOne("SELECT id, client_id FROM site_managers WHERE user_id = ?", [user.id]);
     if (sm) {
       siteManagerId = sm.id;
       clientId = sm.client_id;
+      const client = await queryOne("SELECT sla_max_age_years FROM clients WHERE id = ?", [
+        sm.client_id,
+      ]);
+      slaMaxAgeYears = client?.sla_max_age_years ?? null;
     }
   } else if (user.role === "account_manager") {
     const rows = await query(
@@ -65,6 +70,7 @@ async function buildLoginPayload(user) {
       client_id: clientId,
       site_manager_id: siteManagerId,
       assigned_client_ids: assignedClientIds,
+      sla_max_age_years: slaMaxAgeYears,
     },
   };
 }
@@ -146,6 +152,7 @@ r.get("/me", requireAuth, async (req, res) => {
   let clientId = null;
   let siteManagerId = null;
   let assignedClientIds = [];
+  let slaMaxAgeYears = null;
   if (user.role === "site_manager") {
     const sm = await queryOne("SELECT id, client_id FROM site_managers WHERE user_id = ?", [
       user.id,
@@ -153,6 +160,10 @@ r.get("/me", requireAuth, async (req, res) => {
     if (sm) {
       siteManagerId = sm.id;
       clientId = sm.client_id;
+      const client = await queryOne("SELECT sla_max_age_years FROM clients WHERE id = ?", [
+        sm.client_id,
+      ]);
+      slaMaxAgeYears = client?.sla_max_age_years ?? null;
     }
   } else if (user.role === "account_manager") {
     const rows = await query(
@@ -166,6 +177,7 @@ r.get("/me", requireAuth, async (req, res) => {
     client_id: clientId,
     site_manager_id: siteManagerId,
     assigned_client_ids: assignedClientIds,
+    sla_max_age_years: slaMaxAgeYears,
   });
 });
 

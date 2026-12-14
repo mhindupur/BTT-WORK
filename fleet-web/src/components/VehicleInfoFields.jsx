@@ -19,8 +19,10 @@ import { digits10 } from "../utils/phone";
 import {
   LIFETIME_TAX_EXPIRY,
   addYearsMinusOneDay,
+  effectiveSlaYears,
   fitnessUploadRequired,
   pucUploadRequired as isPucUploadRequired,
+  registeredDateSlaMessage,
 } from "../utils/vehicleReg";
 import { applyFormPatch } from "../utils/formState";
 import {
@@ -563,6 +565,8 @@ export default function VehicleInfoFields({
   showComplianceDocs = true,
   dense = false,
   onShowPreview,
+  /** Site SLA max vehicle age in years (from client.sla_max_age_years). */
+  slaMaxAgeYears = null,
   /** Admin edit: (spec, file) => Promise — upload driver file to vehicle_documents. */
   onPersistDriverDoc = null,
 }) {
@@ -591,6 +595,12 @@ export default function VehicleInfoFields({
   const fcUploadRequired = fitnessUploadRequired(regDate);
   const pucUploadRequired = isPucUploadRequired(regDate);
   const lifetimeTax = Boolean(value.lifetime_tax);
+  const slaYears = effectiveSlaYears(slaMaxAgeYears);
+  const slaBreachMsg = registeredDateSlaMessage(
+    regDate,
+    slaMaxAgeYears,
+    value.manufacture_year
+  );
 
   useEffect(() => {
     const today = todayISO();
@@ -758,10 +768,16 @@ export default function VehicleInfoFields({
         <div className={grid}>
           <Labeled
             label="Registered date *"
-            hint="Vehicle age must be within the site SLA (default 1 year, hard max 25 years)"
+            hint={
+              slaBreachMsg
+                ? undefined
+                : `Vehicle age must be younger than ${slaYears} year${
+                    slaYears === 1 ? "" : "s"
+                  } for this site (hard max 25).`
+            }
           >
             <input
-              className={inputCls}
+              className={`${inputCls}${slaBreachMsg ? " border-orange-400 ring-1 ring-orange-200" : ""}`}
               type="date"
               value={value.registered_date || ""}
               onChange={(e) => {
@@ -771,6 +787,11 @@ export default function VehicleInfoFields({
               }}
               required
             />
+            {slaBreachMsg ? (
+              <span className="mt-1 block text-[11px] font-semibold text-orange-800">
+                {slaBreachMsg}
+              </span>
+            ) : null}
           </Labeled>
 
           {showVehicleType ? (

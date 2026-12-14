@@ -15,7 +15,9 @@ import {
 import { useLayoutChrome } from "../../layoutChrome";
 import { downloadExcel, excelStamp } from "../../utils/exportExcel";
 import { isExpiryAfterToday } from "../../utils/dateRules";
+import { useAuth } from "../../authContext";
 import {
+  effectiveSlaYears,
   fitnessUploadRequired,
   formatRegInput,
   isSlaExceeded,
@@ -77,6 +79,7 @@ function matchesSearch(r, q) {
 }
 
 export default function SmVehicles() {
+  const { user } = useAuth();
   const { setSidebarCollapsed } = useLayoutChrome();
   const [rows, setRows] = useState([]);
   const [form, setForm] = useState(() => emptyForm());
@@ -113,6 +116,15 @@ export default function SmVehicles() {
     () => (includeOptional ? [...requiredDocSections, ...OPTIONAL_DOC_SECTIONS] : requiredDocSections),
     [includeOptional, requiredDocSections]
   );
+
+  /** Site SLA from login profile, with fleet row fallback if /me is stale. */
+  const siteSlaYears = useMemo(() => {
+    if (user?.sla_max_age_years != null && user.sla_max_age_years !== "") {
+      return effectiveSlaYears(user.sla_max_age_years);
+    }
+    const fromRow = rows.find((r) => r.sla_max_age_years != null && r.sla_max_age_years !== "");
+    return effectiveSlaYears(fromRow?.sla_max_age_years);
+  }, [user?.sla_max_age_years, rows]);
 
   async function load() {
     const { data } = await api.get("/sm/vehicles/mine");
@@ -841,6 +853,7 @@ export default function SmVehicles() {
                 gpsVendors={gpsVendors}
                 showStatus={false}
                 showComplianceDocs
+                slaMaxAgeYears={siteSlaYears}
                 onShowPreview={setDocPreview}
               />
               <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3">

@@ -122,14 +122,32 @@ export function pucUploadRequired(registeredDate, asOf = new Date()) {
 
 export const LIFETIME_TAX_EXPIRY = "2900-01-01";
 
+/** Match API: default 1 year when unset; hard cap 25. */
+export function effectiveSlaYears(slaMaxAgeYears) {
+  const raw = Number(slaMaxAgeYears);
+  return Number.isFinite(raw) && raw > 0 ? Math.min(Math.trunc(raw), 25) : 1;
+}
+
 export function isSlaExceeded(row) {
   if (row?.sla_exceeded === true || row?.sla_exceeded === 1) return true;
-  const raw = Number(row?.sla_max_age_years);
-  // Match API: default 1 year when unset; hard cap 25.
-  const sla = Number.isFinite(raw) && raw > 0 ? Math.min(raw, 25) : 1;
+  const sla = effectiveSlaYears(row?.sla_max_age_years);
   const age = vehicleAgeYears(
     row.registered_date || row.registration_date,
     row.manufacture_year
   );
   return age != null && age >= sla;
+}
+
+/**
+ * Under-field message when Registered Date is at/over site SLA.
+ * Returns null when date is empty or within SLA.
+ */
+export function registeredDateSlaMessage(registeredDate, slaMaxAgeYears, manufactureYear) {
+  if (!registeredDate) return null;
+  const sla = effectiveSlaYears(slaMaxAgeYears);
+  const age = vehicleAgeYears(registeredDate, manufactureYear);
+  if (age == null || age < sla) return null;
+  return `Registered date exceeds this site's SLA (vehicles must be younger than ${sla} year${
+    sla === 1 ? "" : "s"
+  }). This vehicle is ${age} year${age === 1 ? "" : "s"} old.`;
 }
