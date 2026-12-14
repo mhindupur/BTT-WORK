@@ -549,7 +549,7 @@ function BankDetailsSection({ value, set, onShowPreview, ownership = "" }) {
 /**
  * Fleet vehicle information fields.
  * Order: vehicle sections (ownership → vehicle → additional → compliance), then
- * driver details, then optional bank details. Ownership is a simple dropdown.
+ * Order: vehicle info → compliance docs → ownership → driver → bank.
  * Driver uses “Same as Owner?”. Bank Details uses passbook category radios.
  */
 export default function VehicleInfoFields({
@@ -753,83 +753,6 @@ export default function VehicleInfoFields({
 
   return (
     <div className="@container space-y-4 min-w-0 w-full">
-      {/* Ownership + owner sit first so they appear directly under Vehicle number (Reg No). */}
-      <div>
-        <div className="text-sm font-bold text-btt-navy mb-2">Ownership</div>
-        <div className={grid}>
-          <Labeled label="Ownership *">
-            <select
-              className={inputCls}
-              value={ownership}
-              onChange={(e) => onOwnershipChange(e.target.value)}
-              required
-            >
-              <option value="">Select ownership</option>
-              {OWNERSHIP_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </Labeled>
-
-          <Labeled
-            label="Owner name *"
-            hint={
-              companyOwned
-                ? "Filled automatically for Owned / DCO"
-                : ownership === "ATTACHED"
-                  ? "Enter attached owner name"
-                  : undefined
-            }
-          >
-            <input
-              className={`${inputCls}${companyOwned ? " bg-slate-100 text-slate-600" : ""}`}
-              value={value.owner_name || ""}
-              onChange={(e) => onOwnerNameChange(e.target.value)}
-              placeholder={companyOwned ? BTT_OWNER_NAME : "Owner full name"}
-              readOnly={companyOwned}
-              disabled={companyOwned}
-              required
-            />
-          </Labeled>
-          {!companyOwned ? (
-            <>
-              <Labeled label="Owner contact number *">
-                <PhoneInput
-                  value={value.owner_phone || ""}
-                  onChange={onOwnerPhoneChange}
-                  className={inputCls}
-                  required
-                />
-              </Labeled>
-              <FileWithPreview
-                label="Owner Aadhaar document"
-                fileKey="owner_aadhaar_file"
-                previewKey="owner_aadhaar_preview_url"
-                value={value}
-                set={set}
-                onShowPreview={onShowPreview}
-              />
-              <Labeled label="Owner Aadhaar number">
-                <input
-                  className={`${inputCls} font-mono`}
-                  value={value.owner_aadhaar_number || ""}
-                  onChange={(e) => set({ owner_aadhaar_number: digitsOnly(e.target.value, 12) })}
-                  inputMode="numeric"
-                  maxLength={12}
-                  placeholder="12 digits"
-                />
-              </Labeled>
-            </>
-          ) : (
-            <p className="@md:col-span-2 text-xs text-slate-500">
-              Owner contact and Aadhaar are not required for Owned / DCO (company name).
-            </p>
-          )}
-        </div>
-      </div>
-
       <div>
         <div className="text-sm font-bold text-btt-navy mb-2">Vehicle information</div>
         <div className={grid}>
@@ -1191,7 +1114,84 @@ export default function VehicleInfoFields({
         </div>
       ) : null}
 
-      {/* Driver details after all vehicle-related sections */}
+      {/* Ownership after vehicle compliance documents (SM add-vehicle order). */}
+      <div>
+        <div className="text-sm font-bold text-btt-navy mb-2">Ownership</div>
+        <div className={grid}>
+          <Labeled label="Ownership *">
+            <select
+              className={inputCls}
+              value={ownership}
+              onChange={(e) => onOwnershipChange(e.target.value)}
+              required
+            >
+              <option value="">Select ownership</option>
+              {OWNERSHIP_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </Labeled>
+
+          <Labeled
+            label="Owner name *"
+            hint={
+              companyOwned
+                ? "Filled automatically for Owned / DCO"
+                : ownership === "ATTACHED"
+                  ? "Enter attached owner name"
+                  : undefined
+            }
+          >
+            <input
+              className={`${inputCls}${companyOwned ? " bg-slate-100 text-slate-600" : ""}`}
+              value={value.owner_name || ""}
+              onChange={(e) => onOwnerNameChange(e.target.value)}
+              placeholder={companyOwned ? BTT_OWNER_NAME : "Owner full name"}
+              readOnly={companyOwned}
+              disabled={companyOwned}
+              required
+            />
+          </Labeled>
+          {!companyOwned ? (
+            <>
+              <Labeled label="Owner contact number *">
+                <PhoneInput
+                  value={value.owner_phone || ""}
+                  onChange={onOwnerPhoneChange}
+                  className={inputCls}
+                  required
+                />
+              </Labeled>
+              <FileWithPreview
+                label="Owner Aadhaar document"
+                fileKey="owner_aadhaar_file"
+                previewKey="owner_aadhaar_preview_url"
+                value={value}
+                set={set}
+                onShowPreview={onShowPreview}
+              />
+              <Labeled label="Owner Aadhaar number">
+                <input
+                  className={`${inputCls} font-mono`}
+                  value={value.owner_aadhaar_number || ""}
+                  onChange={(e) => set({ owner_aadhaar_number: digitsOnly(e.target.value, 12) })}
+                  inputMode="numeric"
+                  maxLength={12}
+                  placeholder="12 digits"
+                />
+              </Labeled>
+            </>
+          ) : (
+            <p className="@md:col-span-2 text-xs text-slate-500">
+              Owner contact and Aadhaar are not required for Owned / DCO (company name).
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Driver details after ownership */}
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
           <div className="text-sm font-bold text-btt-navy">Driver information</div>
