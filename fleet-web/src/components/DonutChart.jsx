@@ -13,7 +13,13 @@ const COLORS = [
 ];
 
 /** Simple SVG donut chart — no chart library required. */
-export default function DonutChart({ title, segments = [], size = 180, centerLabel }) {
+export default function DonutChart({
+  title,
+  segments = [],
+  size = 180,
+  centerLabel,
+  centerSubLabel = "Total",
+}) {
   const total = segments.reduce((s, x) => s + Number(x.value || 0), 0);
   const r = 56;
   const c = 2 * Math.PI * r;
@@ -59,7 +65,7 @@ export default function DonutChart({ title, segments = [], size = 180, centerLab
             {centerLabel != null ? centerLabel : total}
           </text>
           <text x="70" y="82" textAnchor="middle" className="fill-slate-500" fontSize="9">
-            Total
+            {centerSubLabel}
           </text>
         </svg>
         <ul className="w-full text-xs space-y-1 max-h-36 overflow-auto">

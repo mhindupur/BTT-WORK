@@ -70,28 +70,31 @@ export default function AdminVehicleApprovals() {
   const [docReject, setDocReject] = useState(null); // { id, note }
   const [previewDoc, setPreviewDoc] = useState(null);
   const [search, setSearch] = useState("");
-  const [approvalChart, setApprovalChart] = useState([]);
+  const [rejectedVehicleCount, setRejectedVehicleCount] = useState(0);
 
   async function load() {
     const [pending, dash] = await Promise.all([
       api.get("/admin/vehicles/pending-review"),
       api.get("/admin/dashboard/summary").catch(() => ({ data: null })),
     ]);
-    setRows(pending.data);
-    const segs = (dash.data?.charts?.by_approval || []).map((s) => ({
-      ...s,
-      label: APPROVAL_LABEL[s.label] || s.label,
-      color:
-        s.label === "approved"
-          ? "#16a34a"
-          : s.label === "pending_review"
-            ? "#d97706"
-            : s.label === "rejected"
-              ? "#dc2626"
-              : "#64748b",
-    }));
-    setApprovalChart(segs);
+    setRows(pending.data || []);
+    // Queue page cares about work left — not fleet-wide approved totals.
+    const byApproval = dash.data?.charts?.by_approval || [];
+    const rejected =
+      byApproval.find((s) => s.label === "rejected")?.value ??
+      dash.data?.totals?.rejected ??
+      0;
+    setRejectedVehicleCount(Number(rejected) || 0);
   }
+
+  /** Donut for this page: waiting + rejected only (center = waiting count). */
+  const queueChart = useMemo(() => {
+    const waiting = rows.length;
+    const rejected = rejectedVehicleCount;
+    const segs = [{ label: "Waiting for review", value: waiting, color: "#d97706" }];
+    if (rejected > 0) segs.push({ label: "Rejected", value: rejected, color: "#dc2626" });
+    return segs;
+  }, [rows.length, rejectedVehicleCount]);
   async function loadDocs(id) {
     if (!id) return setDocs([]);
     const { data } = await api.get(`/admin/vehicles/${id}/documents`);
@@ -657,11 +660,14 @@ export default function AdminVehicleApprovals() {
       {err && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-800">{err}</div>}
       {msg && <div className="p-3 rounded-xl bg-green-50 border border-green-200 text-sm text-green-800">{msg}</div>}
 
-      {approvalChart.length ? (
-        <div className="max-w-sm">
-          <DonutChart title="Fleet approval status" segments={approvalChart} />
-        </div>
-      ) : null}
+      <div className="max-w-sm">
+        <DonutChart
+          title="Approval queue"
+          segments={queueChart}
+          centerLabel={rows.length}
+          centerSubLabel="Waiting"
+        />
+      </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
         <ListToolbar
