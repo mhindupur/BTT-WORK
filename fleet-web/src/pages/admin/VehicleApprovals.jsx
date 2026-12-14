@@ -47,13 +47,6 @@ function isRcCoveredDocType(type, rcCoversFc, rcCoversPuc) {
   return false;
 }
 
-const APPROVAL_LABEL = {
-  approved: "Approved",
-  pending_review: "Pending review",
-  draft: "Draft",
-  rejected: "Rejected",
-};
-
 function dateStr(v) {
   if (!v) return "—";
   return String(v).slice(0, 10);
