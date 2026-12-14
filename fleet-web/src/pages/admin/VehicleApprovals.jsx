@@ -7,7 +7,6 @@ import {
   DOC_STATUS_LABEL,
   DRIVER_DOC_SECTIONS,
   VEHICLE_DOC_SECTIONS,
-  docSectionTitle,
 } from "../../constants/vehicleDocs";
 import { ownershipLabel } from "../../constants/vehicleFields";
 import { useLayoutChrome } from "../../layoutChrome";
@@ -61,6 +60,7 @@ export default function AdminVehicleApprovals() {
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [docReject, setDocReject] = useState(null); // { id, note }
+  const [vehicleRejectOpen, setVehicleRejectOpen] = useState(false);
   const [previewDoc, setPreviewDoc] = useState(null);
   const [search, setSearch] = useState("");
   const [rejectedVehicleCount, setRejectedVehicleCount] = useState(0);
@@ -89,9 +89,13 @@ export default function AdminVehicleApprovals() {
     return segs;
   }, [rows.length, rejectedVehicleCount]);
   async function loadDocs(id) {
-    if (!id) return setDocs([]);
+    if (!id) {
+      setDocs([]);
+      return [];
+    }
     const { data } = await api.get(`/admin/vehicles/${id}/documents`);
     setDocs(data);
+    return data || [];
   }
 
   useEffect(() => {
@@ -130,6 +134,38 @@ export default function AdminVehicleApprovals() {
   const pucUploadNeeded = pucUploadRequired(regForProof);
   const rcCoversFc = Boolean(regForProof) && !fcUploadNeeded;
   const rcCoversPuc = Boolean(regForProof) && !pucUploadNeeded;
+
+  /** Next checklist item still needing Verify OK after `afterDocId` (checklist order). */
+  function nextPendingPreviewDoc(afterDocId, docsList) {
+    const unique = uniqueDocsByType(docsList);
+    const byType = {};
+    for (const d of unique) byType[String(d.doc_type || "").toUpperCase()] = d;
+
+    const ordered = [];
+    for (const section of VEHICLE_DOC_SECTIONS) {
+      if (isRcCoveredDocType(section.type, rcCoversFc, rcCoversPuc)) continue;
+      if (section.type === "OTHER") continue;
+      const d = byType[section.type];
+      if (d?.file_path) ordered.push(d);
+    }
+    for (const section of DRIVER_DOC_SECTIONS) {
+      const d = byType[section.type];
+      if (d?.file_path) ordered.push(d);
+    }
+
+    const stillPending = (d) => d && String(d.status || "") !== "approved";
+    const idx = ordered.findIndex((d) => Number(d.id) === Number(afterDocId));
+    if (idx >= 0) {
+      for (let i = idx + 1; i < ordered.length; i += 1) {
+        if (stillPending(ordered[i])) return ordered[i];
+      }
+      for (let i = 0; i < idx; i += 1) {
+        if (stillPending(ordered[i])) return ordered[i];
+      }
+      return null;
+    }
+    return ordered.find(stillPending) || null;
+  }
 
   const uniqueDocs = useMemo(() => uniqueDocsByType(docs), [docs]);
 
@@ -252,6 +288,7 @@ export default function AdminVehicleApprovals() {
       await api.post(`/admin/vehicles/${selectedId}/reject`, { rejection_note: note.trim() });
       setMsg("Vehicle rejected. Site manager can fix and send again.");
       setNote("");
+      setVehicleRejectOpen(false);
       setSelectedId(null);
       await load();
     } catch (ex) {
@@ -263,7 +300,19 @@ export default function AdminVehicleApprovals() {
     setErr("");
     try {
       await api.post(`/admin/vehicles/documents/${docId}/approve`);
-      await loadDocs(selectedId);
+      const fresh = await loadDocs(selectedId);
+      const next = nextPendingPreviewDoc(docId, fresh);
+      if (next) {
+        setPreviewDoc(next);
+        // Bring next checklist row into view after paint.
+        requestAnimationFrame(() => {
+          const el = document.getElementById(`approval-doc-${next.doc_type}`);
+          el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        });
+      } else {
+        const current = (fresh || []).find((d) => Number(d.id) === Number(docId));
+        if (current) setPreviewDoc(current);
+      }
     } catch (ex) {
       setErr(ex.response?.data?.error || ex.message);
     }
@@ -428,6 +477,7 @@ export default function AdminVehicleApprovals() {
                         </h3>
                       ) : null}
                       <div
+                        id={`approval-doc-${section.type}`}
                         className={`rounded-xl border-2 p-3 bg-white ${
                           active
                             ? "border-btt-blue bg-btt-sky/40"
@@ -519,29 +569,14 @@ export default function AdminVehicleApprovals() {
                 </div>
 
                 <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2 sticky bottom-0">
-                  <label className="block text-xs font-bold text-slate-800">
-                    Rejection reason (only if rejecting the vehicle)
-                  </label>
-                  <textarea
-                    className="w-full border-2 border-slate-200 rounded-xl px-3 py-2 text-sm"
-                    rows={2}
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder="Example: Insurance expired / RC unclear"
-                  />
                   {!allDocsVerifiedOk ? (
                     <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2 space-y-2">
                       <p>
                         Click Verify OK on each uploaded document ({verifiedOkCount}/
                         {docsNeedingVerify.length}) before Approve is enabled
                         {rcCoversFc || rcCoversPuc ? " · FC/PUC skipped (RC covers)" : ""}.
+                        Verify OK advances the preview to the next pending document.
                       </p>
-                      {pendingVerifyDocs.length ? (
-                        <p className="font-semibold">
-                          Still pending:{" "}
-                          {pendingVerifyDocs.map((d) => docSectionTitle(d.doc_type)).join(", ")}
-                        </p>
-                      ) : null}
                       {pendingVerifyDocs.some((d) => d.status === "pending") ? (
                         <button
                           type="button"
@@ -564,7 +599,11 @@ export default function AdminVehicleApprovals() {
                     </button>
                     <button
                       type="button"
-                      onClick={reject}
+                      onClick={() => {
+                        setErr("");
+                        setNote("");
+                        setVehicleRejectOpen(true);
+                      }}
                       className="flex-1 min-w-[120px] bg-red-700 text-white px-3 py-2.5 rounded-xl font-bold text-sm"
                     >
                       Reject vehicle
@@ -632,6 +671,45 @@ export default function AdminVehicleApprovals() {
                   onClick={rejectDoc}
                 >
                   Reject document
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {vehicleRejectOpen && (
+          <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
+            <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-3 shadow-xl">
+              <h3 className="text-lg font-bold text-btt-navy">Reject vehicle</h3>
+              <p className="text-sm text-slate-600">
+                Write a short reason so the site manager knows what to fix for {selected.registration_number}.
+              </p>
+              <textarea
+                className="w-full border-2 rounded-xl px-3 py-3 text-base"
+                rows={3}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Example: Insurance expired / RC unclear"
+                autoFocus
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  className="px-4 py-2 rounded-xl border"
+                  onClick={() => {
+                    setVehicleRejectOpen(false);
+                    setNote("");
+                    setErr("");
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="px-4 py-2 rounded-xl bg-red-700 text-white font-semibold"
+                  onClick={reject}
+                >
+                  Reject vehicle
                 </button>
               </div>
             </div>
