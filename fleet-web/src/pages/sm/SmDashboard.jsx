@@ -2,7 +2,16 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "../../api";
 import { useAuth } from "../../authContext";
-import { VEHICLE_DOC_SECTIONS } from "../../constants/vehicleDocs";
+import { docSectionTitle } from "../../constants/vehicleDocs";
+
+function vehicleDocsHref(vehicleId, registrationNumber, docType) {
+  const params = new URLSearchParams();
+  if (vehicleId) params.set("vehicleId", String(vehicleId));
+  else if (registrationNumber) params.set("q", String(registrationNumber));
+  if (docType) params.set("doc", String(docType).toUpperCase());
+  const qs = params.toString();
+  return qs ? `/sm/vehicles?${qs}` : "/sm/vehicles";
+}
 
 function Stat({ label, value, tone = "default", to }) {
   const tones = {
@@ -18,10 +27,6 @@ function Stat({ label, value, tone = "default", to }) {
     </div>
   );
   return to ? <Link to={to}>{body}</Link> : body;
-}
-
-function docTitle(type) {
-  return VEHICLE_DOC_SECTIONS.find((s) => s.type === type)?.title || type;
 }
 
 export default function SmDashboard() {
@@ -61,24 +66,37 @@ export default function SmDashboard() {
         <Stat label="Drafts" value={t.draft} to="/sm/vehicles" />
         <Stat label="Serials left" value={t.serials_available} tone={t.serials_available ? "ok" : "warn"} />
         <Stat label="Pending indents" value={t.pending_indents} to="/sm/my-indents" />
-        <Stat label="Docs rejected" value={t.rejected_documents} tone={t.rejected_documents ? "danger" : "ok"} to="/sm/vehicles" />
+        <Stat
+          label="Docs rejected"
+          value={t.rejected_documents}
+          tone={t.rejected_documents ? "danger" : "ok"}
+          to="/sm/notifications"
+        />
       </div>
 
       {(data.rejected_documents?.length > 0 || data.rejected_vehicles?.length > 0) && (
         <section className="bg-red-50 border border-red-200 rounded-2xl p-4 space-y-3">
-          <h2 className="font-bold text-red-950">Action needed — admin feedback</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-bold text-red-950">Action needed — admin feedback</h2>
+            <Link to="/sm/notifications" className="text-xs font-semibold text-btt-accent underline">
+              Open Notifications
+            </Link>
+          </div>
 
           {data.rejected_vehicles?.length > 0 && (
             <div className="space-y-2">
               <div className="text-xs font-bold uppercase tracking-wide text-red-900">Rejected vehicles</div>
               {data.rejected_vehicles.map((v) => (
                 <div key={v.id} className="bg-white border border-red-100 rounded-xl p-3 text-sm">
-                  <div className="font-bold text-btt-navy">{v.registration_number}</div>
+                  <div className="font-bold text-btt-navy font-mono">{v.registration_number}</div>
                   <div className="mt-1 text-red-900">
                     <span className="text-xs font-bold uppercase">Reason: </span>
                     {v.rejection_note || "No reason given — open vehicle and fix documents."}
                   </div>
-                  <Link to="/sm/vehicles" className="inline-block mt-2 text-xs font-semibold text-btt-accent underline">
+                  <Link
+                    to={vehicleDocsHref(v.id, v.registration_number)}
+                    className="inline-block mt-2 text-xs font-semibold text-btt-accent underline"
+                  >
                     Fix vehicle documents
                   </Link>
                 </div>
@@ -92,14 +110,19 @@ export default function SmDashboard() {
               {data.rejected_documents.map((d) => (
                 <div key={d.id} className="bg-white border border-red-100 rounded-xl p-3 text-sm">
                   <div className="font-bold text-btt-navy">
-                    {d.registration_number} · {docTitle(d.doc_type)}
+                    <span className="font-mono">{d.registration_number}</span>
+                    {" · "}
+                    {docSectionTitle(d.doc_type)}
                   </div>
                   <div className="mt-1 text-red-900">
                     <span className="text-xs font-bold uppercase">Reason: </span>
                     {d.rejection_note || "No reason given — please re-upload a clearer file."}
                   </div>
-                  <Link to="/sm/vehicles" className="inline-block mt-2 text-xs font-semibold text-btt-accent underline">
-                    Re-upload
+                  <Link
+                    to={vehicleDocsHref(d.vehicle_id, d.registration_number, d.doc_type)}
+                    className="inline-block mt-2 text-xs font-semibold text-btt-accent underline"
+                  >
+                    Open &amp; re-upload
                   </Link>
                 </div>
               ))}

@@ -119,6 +119,7 @@ export async function listScopedDocumentExpiries(opts = {}) {
       out.push({
         entity_type: "vehicle",
         entity_id: v.id,
+        vehicle_id: v.id,
         entity_label: v.registration_number,
         registration_number: v.registration_number,
         client_id: v.client_id,
@@ -158,6 +159,7 @@ export async function listScopedDocumentExpiries(opts = {}) {
         out.push({
           entity_type: "driver",
           entity_id: d.id,
+          vehicle_id: d.vehicle_id || null,
           entity_label: d.registration_number
             ? `${d.full_name} (${d.registration_number})`
             : d.full_name,

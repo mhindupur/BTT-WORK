@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import api, { mediaUrl } from "../../api";
 import DocUploadCard from "../../components/DocUploadCard";
 import ListToolbar from "../../components/ListToolbar";
@@ -89,6 +90,7 @@ function matchesSearch(r, q) {
 export default function SmVehicles() {
   const { user } = useAuth();
   const { setSidebarCollapsed } = useLayoutChrome();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [rows, setRows] = useState([]);
   const [form, setForm] = useState(() => emptyForm());
   const [docPreview, setDocPreview] = useState(null);
@@ -100,6 +102,8 @@ export default function SmVehicles() {
   const [uploadingType, setUploadingType] = useState(null);
   const [docStep, setDocStep] = useState(0);
   const [includeOptional, setIncludeOptional] = useState(false);
+  /** From Notifications deep-link: open this doc type in the wizard. */
+  const [focusDocType, setFocusDocType] = useState("");
   const [vehicleTypes, setVehicleTypes] = useState([]);
   const [gpsVendors, setGpsVendors] = useState([]);
   const [search, setSearch] = useState("");
@@ -172,8 +176,45 @@ export default function SmVehicles() {
     setIncludeOptional(false);
   }, [selectedId]);
 
+  /** Open vehicle + doc wizard from Notifications: /sm/vehicles?vehicleId=…&doc=INS */
+  useEffect(() => {
+    if (!rows.length) return;
+    const vid = searchParams.get("vehicleId") || searchParams.get("id");
+    const regQ = String(searchParams.get("q") || searchParams.get("reg") || "")
+      .trim()
+      .toUpperCase();
+    const doc = String(searchParams.get("doc") || "")
+      .trim()
+      .toUpperCase();
+    if (!vid && !regQ) return;
+
+    let target = null;
+    if (vid) target = rows.find((r) => Number(r.id) === Number(vid));
+    if (!target && regQ) {
+      const want = normalizeVehicleRegistration(regQ) || regQ;
+      target = rows.find((r) => {
+        const reg =
+          normalizeVehicleRegistration(r.registration_number) ||
+          String(r.registration_number || "").toUpperCase();
+        return (
+          reg === want ||
+          reg.includes(regQ) ||
+          String(r.registration_number || "").toUpperCase() === regQ
+        );
+      });
+    }
+    if (!target) return;
+
+    setShowAdd(false);
+    setSelectedId(Number(target.id));
+    if (doc) setFocusDocType(doc);
+    setSearch(String(target.registration_number || regQ).toUpperCase());
+    // Consume deep-link params so refresh does not keep re-selecting.
+    setSearchParams({}, { replace: true });
+  }, [rows, searchParams, setSearchParams]);
+
   const canEditDocs =
-    selected && ["draft", "rejected", "pending_review"].includes(selected.approval_status);
+    selected && ["draft", "rejected", "pending_review", "approved"].includes(selected.approval_status);
 
   useEffect(() => {
     if (!selected) {
@@ -237,11 +278,24 @@ export default function SmVehicles() {
 
   useEffect(() => {
     if (!selectedId) return;
+    if (focusDocType) {
+      const focusIdx = activeSections.findIndex((s) => s.type === focusDocType);
+      if (focusIdx >= 0) {
+        setDocStep(focusIdx);
+        setFocusDocType("");
+        return;
+      }
+      if (OPTIONAL_DOC_SECTIONS.some((s) => s.type === focusDocType)) {
+        setIncludeOptional(true);
+        return;
+      }
+      setFocusDocType("");
+    }
     const idx = activeSections.findIndex(
       (s) => !docsByType[s.type] || docsByType[s.type]?.status === "rejected"
     );
     setDocStep(idx >= 0 ? idx : 0);
-  }, [selectedId, docs, activeSections, docsByType]);
+  }, [selectedId, docs, activeSections, docsByType, focusDocType]);
 
   function resetAddForm() {
     setForm(emptyForm());
@@ -723,6 +777,7 @@ export default function SmVehicles() {
   function renderVehicleRow(r) {
     const isOpen = Number(selectedId) === Number(r.id);
     const needsDocs = ["draft", "rejected", "pending_review"].includes(r.approval_status);
+    const canManageDocs = needsDocs || r.approval_status === "approved";
     return (
       <li key={r.id} className={`p-3 ${isOpen ? "bg-amber-50/80" : isSlaExceeded(r) ? "bg-orange-50" : ""}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -746,7 +801,7 @@ export default function SmVehicles() {
               {r.owner_name ? ` · ${r.owner_name}` : ""}
             </div>
           </div>
-          {needsDocs ? (
+          {canManageDocs ? (
             <button
               type="button"
               className={`px-3 py-2 rounded-xl font-semibold text-sm ${
@@ -754,7 +809,7 @@ export default function SmVehicles() {
               }`}
               onClick={() => toggleSelect(r.id)}
             >
-              {isOpen ? "Hide uploads" : "Upload docs"}
+              {isOpen ? "Hide uploads" : needsDocs ? "Upload docs" : "View / renew docs"}
             </button>
           ) : null}
         </div>
