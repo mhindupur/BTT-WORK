@@ -721,7 +721,7 @@ export default function AdminVehicles() {
 
       {editing && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-6xl w-full h-[90vh] flex flex-col overflow-hidden p-6 gap-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-6xl w-full h-[90vh] flex flex-col overflow-hidden p-6 gap-3">
             <div className="flex justify-between items-start gap-2 shrink-0">
               <h2 className="text-lg font-bold text-btt-navy">Edit vehicle</h2>
               <button
@@ -741,10 +741,12 @@ export default function AdminVehicles() {
             <div className="flex-1 min-h-0">
               <ResizableSplit
                 initialLeftPercent={52}
+                className="!h-full"
                 left={
                   <form
+                    id="admin-edit-vehicle-form"
                     onSubmit={saveEdit}
-                    className="space-y-4 min-w-0 h-full overflow-y-auto pr-1"
+                    className="space-y-4 min-w-0 h-full overflow-y-auto pr-1 pb-2"
                   >
                     <select
                       className="w-full border rounded-lg px-3 py-2"
@@ -824,26 +826,6 @@ export default function AdminVehicles() {
                     />
 
                     {editErr && <p className="text-red-600 text-sm">{editErr}</p>}
-                    <div className="flex gap-2 justify-end sticky bottom-0 bg-white pt-2 pb-1">
-                      <button
-                        type="button"
-                        className="px-4 py-2 rounded-lg border border-slate-300"
-                        onClick={() => {
-                          setEditing(null);
-                          setEditPreview(null);
-                          setEditDocs([]);
-                          setEditDocsErr("");
-                        }}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        className="px-4 py-2 rounded-lg bg-btt-navy text-white font-medium"
-                      >
-                        Save
-                      </button>
-                    </div>
                   </form>
                 }
                 right={
@@ -853,6 +835,30 @@ export default function AdminVehicles() {
                   />
                 }
               />
+            </div>
+
+            {/* Always visible — outside scroll/split so Cancel/Save stay on screen */}
+            <div className="shrink-0 flex flex-wrap gap-2 justify-end items-center border-t border-slate-200 pt-3 bg-white">
+              {editErr ? <p className="text-red-600 text-sm mr-auto max-w-[60%] truncate">{editErr}</p> : null}
+              <button
+                type="button"
+                className="px-4 py-2.5 rounded-lg border border-slate-300 font-medium"
+                onClick={() => {
+                  setEditing(null);
+                  setEditPreview(null);
+                  setEditDocs([]);
+                  setEditDocsErr("");
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="admin-edit-vehicle-form"
+                className="px-4 py-2.5 rounded-lg bg-btt-navy text-white font-medium"
+              >
+                Save
+              </button>
             </div>
           </div>
         </div>
