@@ -26,6 +26,7 @@ import {
 } from "../utils/vehicleReg";
 import { applyFormPatch } from "../utils/formState";
 import {
+  ClearUploadButton,
   PreviewIconButton,
   UPLOAD_ACCEPT_DOCS,
   UPLOAD_ACCEPT_IMAGES,
@@ -70,7 +71,7 @@ function dlNumberOnly(v) {
 }
 
 /**
- * File input + eye preview.
+ * File input + eye preview + clear.
  * Preview is enabled only when a local File, preview URL, or existing server file is present.
  */
 function FileWithPreview({
@@ -85,22 +86,39 @@ function FileWithPreview({
   /** Optional already-saved server URL (e.g. /uploads/...). Enables preview when no new file chosen. */
   existingUrl = "",
   existingName = "",
+  /** Optional form key for saved filename display (cleared with upload). */
+  savedNameKey = "",
   /** When set (admin edit), persist the chosen file immediately after local preview. */
   onPersistFile = null,
+  hint = "",
 }) {
   const file = value[fileKey];
   const localUrl = value[previewKey] || "";
   const url = localUrl || existingUrl || "";
-  const hasFile = Boolean(file || url);
+  const hasFile = Boolean(file || url || existingName);
 
   function showPreview(nextFile = file, nextUrl = url) {
     if (!nextFile && !nextUrl) return;
     onShowPreview?.(previewFromFile(nextFile, label, nextUrl || ""));
   }
 
+  function clearUpload() {
+    if (localUrl && String(localUrl).startsWith("blob:")) {
+      try {
+        URL.revokeObjectURL(localUrl);
+      } catch {
+        /* ignore */
+      }
+    }
+    const patch = { [fileKey]: null, [previewKey]: "" };
+    if (savedNameKey) patch[savedNameKey] = "";
+    set(patch);
+    onShowPreview?.(null);
+  }
+
   function onFile(next) {
     if (!next) {
-      set({ [fileKey]: null, [previewKey]: "" });
+      clearUpload();
       return;
     }
     if (!isAllowedUploadFile(next, { imageOnly })) {
@@ -123,6 +141,9 @@ function FileWithPreview({
   }
 
   const shownName = file?.name || existingName || (url ? "Uploaded document" : "");
+  const formatHint =
+    hint ||
+    (imageOnly ? "JPG, JPEG, or PNG" : "PDF, JPG, JPEG, or PNG");
 
   return (
     <div>
@@ -132,12 +153,20 @@ function FileWithPreview({
             className={`${inputCls} min-w-0`}
             type="file"
             accept={accept || (imageOnly ? UPLOAD_ACCEPT_IMAGES : UPLOAD_ACCEPT_DOCS)}
-            onChange={(e) => onFile(e.target.files?.[0] || null)}
+            onChange={(e) => {
+              onFile(e.target.files?.[0] || null);
+              e.target.value = "";
+            }}
           />
           <PreviewIconButton
             disabled={!hasFile}
             title={hasFile ? `Preview ${label}` : `No ${label} uploaded yet`}
             onClick={() => showPreview()}
+          />
+          <ClearUploadButton
+            disabled={!hasFile}
+            title={hasFile ? `Clear ${label}` : `No ${label} to clear`}
+            onClick={clearUpload}
           />
         </div>
       </Labeled>
@@ -146,7 +175,7 @@ function FileWithPreview({
           {file?.name ? shownName : `Saved: ${shownName}`}
         </span>
       ) : (
-        <span className="mt-1 block text-[11px] text-slate-400">No file uploaded</span>
+        <span className="mt-1 block text-[11px] text-slate-400">No file uploaded · {formatHint}</span>
       )}
     </div>
   );
@@ -231,6 +260,15 @@ function BankDetailsSection({ value, set, onShowPreview, ownership = "" }) {
 
   const sharedBankFields = (
     <>
+      <Labeled label="Account number">
+        <input
+          className={`${inputCls} font-mono`}
+          value={value.account_number || ""}
+          onChange={(e) => set({ account_number: e.target.value.replace(/\s/g, "") })}
+          placeholder="Account number"
+          inputMode="numeric"
+        />
+      </Labeled>
       <div className="@md:col-span-2">
         <Labeled label="IFSC">
           <div className="flex flex-col sm:flex-row gap-2">
@@ -334,15 +372,6 @@ function BankDetailsSection({ value, set, onShowPreview, ownership = "" }) {
             if (!bankFieldsEditable || ifscVerified) return;
             set({ account_city: e.target.value, ifsc_verified: false });
           }}
-        />
-      </Labeled>
-      <Labeled label="Account number">
-        <input
-          className={`${inputCls} font-mono`}
-          value={value.account_number || ""}
-          onChange={(e) => set({ account_number: e.target.value.replace(/\s/g, "") })}
-          placeholder="Account number"
-          inputMode="numeric"
         />
       </Labeled>
     </>
@@ -1131,6 +1160,18 @@ export default function VehicleInfoFields({
                 />
               </Labeled>
             ) : null}
+
+            {showComplianceDocs ? (
+              <FileWithPreview
+                label="Vehicle photo"
+                fileKey="vehicle_photo_file"
+                previewKey="vehicle_photo_preview_url"
+                value={value}
+                set={set}
+                onShowPreview={onShowPreview}
+                hint="PDF, JPG, JPEG, or PNG"
+              />
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -1319,10 +1360,11 @@ export default function VehicleInfoFields({
             previewKey="driver_photo_preview_url"
             value={value}
             set={set}
-            imageOnly
             onShowPreview={onShowPreview}
             existingName={value.driver_photo_saved_name || ""}
+            savedNameKey="driver_photo_saved_name"
             onPersistFile={persistDriverSpec("DPHOTO")}
+            hint="JPG, PNG, or PDF"
           />
           {!sameAsOwner ? (
             <>

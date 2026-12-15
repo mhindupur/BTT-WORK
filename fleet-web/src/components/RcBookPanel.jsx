@@ -1,6 +1,7 @@
 /** RC Book upload control; preview pane lives in DocumentPreviewPanel. */
 
 import DocumentPreviewPanel, {
+  ClearUploadButton,
   PreviewIconButton,
   UPLOAD_ACCEPT_DOCS,
   isAllowedUploadFile,
@@ -32,9 +33,21 @@ export function RcBookUploadField({ value, onChange, onShowPreview, className = 
     onShowPreview?.(previewFromFile(file, "RC Book", previewUrl || ""));
   }
 
+  function clearUpload() {
+    if (url && String(url).startsWith("blob:")) {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        /* ignore */
+      }
+    }
+    applyFormPatch(onChange, { rc_preview_url: "", rc_file: null }, value);
+    onShowPreview?.(null);
+  }
+
   function onFile(file) {
     if (!file) {
-      applyFormPatch(onChange, { rc_preview_url: "", rc_file: null }, value);
+      clearUpload();
       return;
     }
     if (!isAllowedUploadFile(file)) {
@@ -55,12 +68,20 @@ export function RcBookUploadField({ value, onChange, onShowPreview, className = 
           type="file"
           accept={UPLOAD_ACCEPT_DOCS}
           className="block w-full min-w-0 text-sm"
-          onChange={(e) => onFile(e.target.files?.[0] || null)}
+          onChange={(e) => {
+            onFile(e.target.files?.[0] || null);
+            e.target.value = "";
+          }}
         />
         <PreviewIconButton
           disabled={!hasFile}
           title="Preview RC Book"
           onClick={() => showRcPreview()}
+        />
+        <ClearUploadButton
+          disabled={!hasFile}
+          title={hasFile ? "Clear RC Book" : "No RC Book to clear"}
+          onClick={clearUpload}
         />
       </div>
       {hasFile && value?.rc_file?.name ? (

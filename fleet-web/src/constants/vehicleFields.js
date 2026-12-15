@@ -94,6 +94,8 @@ const FILE_KEYS = new Set([
   "tax_preview_url",
   "permit_file",
   "permit_preview_url",
+  "vehicle_photo_file",
+  "vehicle_photo_preview_url",
   "owner_aadhaar_file",
   "owner_aadhaar_preview_url",
 ]);
@@ -105,6 +107,7 @@ export const COMPLIANCE_UPLOAD_SPECS = [
   { docType: "PUC", fileKey: "puc_file", expiryKey: "puc_expiry" },
   { docType: "TAX", fileKey: "tax_file", expiryKey: "tax_expiry" },
   { docType: "PERMIT", fileKey: "permit_file", expiryKey: "permit_expiry" },
+  { docType: "VP", fileKey: "vehicle_photo_file", expiryKey: null },
 ];
 
 /** Driver induction uploads → vehicle_documents (enables admin/SM preview after save). */
@@ -129,7 +132,6 @@ export const DRIVER_DOC_UPLOAD_SPECS = [
     previewKey: "driver_photo_preview_url",
     savedNameKey: "driver_photo_saved_name",
     expiryKey: null,
-    imageOnly: true,
   },
   {
     docType: "DAADHAAR",
@@ -220,6 +222,8 @@ export const emptyVehicleDetails = () => ({
   tax_preview_url: "",
   permit_file: null,
   permit_preview_url: "",
+  vehicle_photo_file: null,
+  vehicle_photo_preview_url: "",
   fuel_type: "",
   seating_capacity: "",
   registration_date: "",

@@ -74,6 +74,35 @@ export function PreviewIconButton({ onClick, disabled, title = "Preview" }) {
   );
 }
 
+/** Clear / remove chosen upload next to file input + preview. */
+export function ClearUploadButton({ onClick, disabled, title = "Clear upload" }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      aria-label={title}
+      className="inline-flex items-center justify-center h-9 w-9 shrink-0 rounded-lg border border-slate-200 bg-white text-red-700 hover:bg-red-50 disabled:opacity-40 disabled:cursor-not-allowed"
+    >
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-4 w-4"
+        aria-hidden
+      >
+        <path d="M18 6 6 18" />
+        <path d="m6 6 12 12" />
+      </svg>
+    </button>
+  );
+}
+
 /**
  * Fixed-style preview pane. Pass `preview` from parent:
  * { title, url, fileName, file } or null.

@@ -929,8 +929,8 @@ export default function SmVehicles() {
                 onShowPreview={setDocPreview}
               />
               <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3">
-                Compliance documents uploaded here are saved with the vehicle. You can still add vehicle photo
-                or other papers in the document steps after save.
+                Compliance documents and vehicle photo uploaded here are saved with the vehicle. You can still
+                replace files or add optional papers in the document steps after save.
               </p>
               <div className="flex flex-wrap gap-2 justify-end">
                 <button
