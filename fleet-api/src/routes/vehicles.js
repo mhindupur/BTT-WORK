@@ -859,9 +859,8 @@ sm.post("/:id/documents", (req, res, next) => {
       req.file.originalname || req.file.filename
     );
 
-    if (existing.approval_status === "rejected") {
-      await execute("UPDATE vehicles SET approval_status='draft', rejection_note=NULL WHERE id=?", [existing.id]);
-    }
+    // Keep rejected vehicles rejected until SM explicitly clicks Submit for review.
+    // (Previously auto-flipped to draft on upload, which hid the submit step.)
     res.status(201).json(await queryOne("SELECT * FROM vehicle_documents WHERE id = ?", [result.insertId]));
   } catch (e) {
     console.error("[sm/documents] save failed:", e.message);
@@ -941,15 +940,32 @@ sm.post("/:id/submit", async (req, res) => {
   if (Number(existing.submitted_by_site_manager_id) !== Number(smRow.id)) {
     return res.status(403).json({ error: "You can only submit vehicles you created" });
   }
-  if (!["draft", "rejected"].includes(existing.approval_status)) {
-    return res.status(400).json({ error: "Vehicle is already submitted or approved" });
+  if (!["draft", "rejected", "pending_review"].includes(existing.approval_status)) {
+    return res.status(400).json({ error: "Vehicle is already approved or cannot be submitted" });
   }
   const docs = await query(
-    "SELECT id, doc_type, expiry_date FROM vehicle_documents WHERE vehicle_id = ? AND is_current = 1",
+    "SELECT id, doc_type, expiry_date, status FROM vehicle_documents WHERE vehicle_id = ? AND is_current = 1",
     [existing.id]
   );
   if (!docs.length) {
     return res.status(400).json({ error: "Upload at least one supporting document before submit" });
+  }
+  const rejectedCurrent = docs.filter((d) => String(d.status || "") === "rejected");
+  if (rejectedCurrent.length) {
+    return res.status(400).json({
+      error: `Re-upload rejected document(s) first: ${rejectedCurrent
+        .map((d) => String(d.doc_type || "").toUpperCase())
+        .join(", ")}`,
+    });
+  }
+  // pending_review re-submit is only for after SM replaced rejected docs (or refresh notify).
+  if (existing.approval_status === "pending_review") {
+    const hasPending = docs.some((d) => String(d.status || "") === "pending");
+    if (!hasPending) {
+      return res.status(400).json({
+        error: "Vehicle is already waiting for admin — no new documents to re-submit",
+      });
+    }
   }
   const today = new Date();
   const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;

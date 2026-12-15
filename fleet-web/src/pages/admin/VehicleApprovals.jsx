@@ -135,8 +135,8 @@ export default function AdminVehicleApprovals() {
   const rcCoversFc = Boolean(regForProof) && !fcUploadNeeded;
   const rcCoversPuc = Boolean(regForProof) && !pucUploadNeeded;
 
-  /** Next checklist item still needing Verify OK after `afterDocId` (checklist order). */
-  function nextPendingPreviewDoc(afterDocId, docsList) {
+  /** Next checklist item still needing admin action after `afterDocId` (checklist order). */
+  function nextPendingPreviewDoc(afterDocId, docsList, { preferUnverified = true } = {}) {
     const unique = uniqueDocsByType(docsList);
     const byType = {};
     for (const d of unique) byType[String(d.doc_type || "").toUpperCase()] = d;
@@ -153,18 +153,37 @@ export default function AdminVehicleApprovals() {
       if (d?.file_path) ordered.push(d);
     }
 
-    const stillPending = (d) => d && String(d.status || "") !== "approved";
+    const isCandidate = (d) => {
+      if (!d) return false;
+      const st = String(d.status || "");
+      if (preferUnverified) return st === "pending";
+      return st !== "approved";
+    };
     const idx = ordered.findIndex((d) => Number(d.id) === Number(afterDocId));
     if (idx >= 0) {
       for (let i = idx + 1; i < ordered.length; i += 1) {
-        if (stillPending(ordered[i])) return ordered[i];
+        if (isCandidate(ordered[i])) return ordered[i];
       }
       for (let i = 0; i < idx; i += 1) {
-        if (stillPending(ordered[i])) return ordered[i];
+        if (isCandidate(ordered[i])) return ordered[i];
       }
       return null;
     }
-    return ordered.find(stillPending) || null;
+    return ordered.find(isCandidate) || null;
+  }
+
+  function advancePreviewAfterDocAction(afterDocId, freshDocs) {
+    const next = nextPendingPreviewDoc(afterDocId, freshDocs, { preferUnverified: true });
+    if (next) {
+      setPreviewDoc(next);
+      requestAnimationFrame(() => {
+        const el = document.getElementById(`approval-doc-${next.doc_type}`);
+        el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+      return;
+    }
+    const current = (freshDocs || []).find((d) => Number(d.id) === Number(afterDocId));
+    if (current) setPreviewDoc(current);
   }
 
   const uniqueDocs = useMemo(() => uniqueDocsByType(docs), [docs]);
@@ -301,18 +320,7 @@ export default function AdminVehicleApprovals() {
     try {
       await api.post(`/admin/vehicles/documents/${docId}/approve`);
       const fresh = await loadDocs(selectedId);
-      const next = nextPendingPreviewDoc(docId, fresh);
-      if (next) {
-        setPreviewDoc(next);
-        // Bring next checklist row into view after paint.
-        requestAnimationFrame(() => {
-          const el = document.getElementById(`approval-doc-${next.doc_type}`);
-          el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        });
-      } else {
-        const current = (fresh || []).find((d) => Number(d.id) === Number(docId));
-        if (current) setPreviewDoc(current);
-      }
+      advancePreviewAfterDocAction(docId, fresh);
     } catch (ex) {
       setErr(ex.response?.data?.error || ex.message);
     }
@@ -336,13 +344,16 @@ export default function AdminVehicleApprovals() {
   async function rejectDoc() {
     if (!docReject?.id) return;
     if (!docReject.note?.trim()) return setErr("Write why this document is rejected.");
+    const rejectedId = docReject.id;
     setErr("");
     try {
-      await api.post(`/admin/vehicles/documents/${docReject.id}/reject`, {
+      await api.post(`/admin/vehicles/documents/${rejectedId}/reject`, {
         rejection_note: docReject.note.trim(),
       });
       setDocReject(null);
-      await loadDocs(selectedId);
+      const fresh = await loadDocs(selectedId);
+      // Same as Verify OK — jump preview/focus to the next pending document.
+      advancePreviewAfterDocAction(rejectedId, fresh);
     } catch (ex) {
       setErr(ex.response?.data?.error || ex.message);
     }

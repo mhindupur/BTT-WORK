@@ -274,6 +274,30 @@ export default function SmVehicles() {
   const uploadedDriver = DRIVER_DOC_SECTIONS.filter(
     (s) => docsByType[s.type] && docsByType[s.type]?.status !== "rejected"
   ).length;
+  const rejectedCurrentDocs = useMemo(
+    () =>
+      SM_UPLOAD_SECTIONS.map((s) => docsByType[s.type]).filter(
+        (d) => d && d.status === "rejected"
+      ),
+    [docsByType]
+  );
+  const hasRejectedDocs = rejectedCurrentDocs.length > 0;
+  const hasPendingDocs = useMemo(
+    () => docs.some((d) => d.status === "pending" && Number(d.is_current) !== 0),
+    [docs]
+  );
+  const hasSupersededRejected = useMemo(
+    () => docHistory.some((d) => d.status === "rejected" && !Number(d.is_current)),
+    [docHistory]
+  );
+  /** Draft/rejected always; pending_review only after SM replaced rejected docs. */
+  const canSubmitForReview =
+    selected &&
+    (["draft", "rejected"].includes(selected.approval_status) ||
+      (selected.approval_status === "pending_review" &&
+        !hasRejectedDocs &&
+        hasPendingDocs &&
+        hasSupersededRejected));
   const currentSection = activeSections[Math.min(docStep, Math.max(activeSections.length - 1, 0))];
 
   useEffect(() => {
@@ -558,12 +582,21 @@ export default function SmVehicles() {
 
   async function submitForApproval() {
     if (!selectedId) return;
+    if (hasRejectedDocs) {
+      setErr(
+        `Re-upload rejected document(s) first: ${rejectedCurrentDocs
+          .map((d) => d.doc_type)
+          .join(", ")}`
+      );
+      return;
+    }
     setErr("");
     setMsg("");
     try {
       await api.post(`/sm/vehicles/${selectedId}/submit`);
-      setMsg("Sent to BTT admin. You cannot issue indents until admin approves.");
+      setMsg("Submitted for review. Admin will verify documents and approve or reject.");
       await load();
+      await loadDocs(selectedId);
     } catch (ex) {
       setErr(ex.response?.data?.error || ex.message);
     }
@@ -595,11 +628,10 @@ export default function SmVehicles() {
               <div>{selected.rejection_note}</div>
             </div>
           ) : null}
-          {SM_UPLOAD_SECTIONS.map((s) => docsByType[s.type])
-            .filter((d) => d && d.status === "rejected").length > 0 ? (
+          {hasRejectedDocs ? (
             <div className="p-3 rounded-xl bg-red-50 border border-red-200 space-y-2">
               <div className="font-bold text-xs uppercase tracking-wide text-red-900">
-                Documents rejected — fix and re-upload
+                Documents rejected — fix and re-upload, then Submit for review
               </div>
               <ul className="space-y-2">
                 {SM_UPLOAD_SECTIONS.map((s) => {
@@ -750,21 +782,32 @@ export default function SmVehicles() {
           </button>
         )}
 
-        {["draft", "rejected"].includes(selected.approval_status) && (
+        {canSubmitForReview ? (
           <button
             type="button"
             onClick={submitForApproval}
-            disabled={uploadedPrimary < 1}
+            disabled={uploadedPrimary < 1 || hasRejectedDocs}
             className="w-full bg-btt-accent text-white rounded-xl py-3.5 text-base font-bold disabled:opacity-40"
           >
-            Send to admin for approval
+            Submit for review
           </button>
-        )}
-        {selected.approval_status === "pending_review" && (
+        ) : null}
+        {selected.approval_status === "pending_review" && hasRejectedDocs ? (
+          <p className="text-sm text-red-900 bg-red-50 border border-red-200 rounded-xl p-3">
+            Admin rejected one or more documents. Re-upload the corrected files above, then click{" "}
+            <strong>Submit for review</strong>.
+          </p>
+        ) : null}
+        {selected.approval_status === "pending_review" && !hasRejectedDocs && !canSubmitForReview ? (
           <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3">
             Waiting for admin approval.
           </p>
-        )}
+        ) : null}
+        {selected.approval_status === "rejected" && !hasRejectedDocs ? (
+          <p className="text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-xl p-3">
+            Documents updated. Click <strong>Submit for review</strong> so admin can verify again.
+          </p>
+        ) : null}
         {selected.approval_status === "approved" && (
           <p className="text-sm text-green-900 bg-green-50 border border-green-200 rounded-xl p-3">
             Approved — ready for issue indent.
