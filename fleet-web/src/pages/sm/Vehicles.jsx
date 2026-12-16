@@ -282,22 +282,14 @@ export default function SmVehicles() {
     [docsByType]
   );
   const hasRejectedDocs = rejectedCurrentDocs.length > 0;
-  const hasPendingDocs = useMemo(
-    () => docs.some((d) => d.status === "pending" && Number(d.is_current) !== 0),
-    [docs]
-  );
-  const hasSupersededRejected = useMemo(
-    () => docHistory.some((d) => d.status === "rejected" && !Number(d.is_current)),
-    [docHistory]
-  );
-  /** Draft/rejected always; pending_review only after SM replaced rejected docs. */
+  /**
+   * Submit only while draft/rejected. Once status is pending_review the green
+   * button must hide and show “Waiting for admin approval” instead.
+   */
   const canSubmitForReview =
     selected &&
-    (["draft", "rejected"].includes(selected.approval_status) ||
-      (selected.approval_status === "pending_review" &&
-        !hasRejectedDocs &&
-        hasPendingDocs &&
-        hasSupersededRejected));
+    ["draft", "rejected"].includes(selected.approval_status) &&
+    !hasRejectedDocs;
   const currentSection = activeSections[Math.min(docStep, Math.max(activeSections.length - 1, 0))];
 
   useEffect(() => {
@@ -593,8 +585,18 @@ export default function SmVehicles() {
     setErr("");
     setMsg("");
     try {
-      await api.post(`/sm/vehicles/${selectedId}/submit`);
-      setMsg("Submitted for review. Admin will verify documents and approve or reject.");
+      const { data } = await api.post(`/sm/vehicles/${selectedId}/submit`);
+      // Flip local row immediately so Submit hides and Waiting shows without lag.
+      if (data?.id) {
+        setRows((prev) =>
+          prev.map((r) =>
+            Number(r.id) === Number(data.id)
+              ? { ...r, ...data, approval_status: data.approval_status || "pending_review" }
+              : r
+          )
+        );
+      }
+      setMsg("Submitted for review. Waiting for admin approval.");
       await load();
       await loadDocs(selectedId);
     } catch (ex) {
@@ -786,7 +788,7 @@ export default function SmVehicles() {
           <button
             type="button"
             onClick={submitForApproval}
-            disabled={uploadedPrimary < 1 || hasRejectedDocs}
+            disabled={uploadedPrimary < 1}
             className="w-full bg-btt-accent text-white rounded-xl py-3.5 text-base font-bold disabled:opacity-40"
           >
             Submit for review
@@ -794,13 +796,18 @@ export default function SmVehicles() {
         ) : null}
         {selected.approval_status === "pending_review" && hasRejectedDocs ? (
           <p className="text-sm text-red-900 bg-red-50 border border-red-200 rounded-xl p-3">
-            Admin rejected one or more documents. Re-upload the corrected files above, then click{" "}
-            <strong>Submit for review</strong>.
+            Admin rejected one or more documents. Re-upload the corrected files above — they go back to
+            admin automatically for verification.
           </p>
         ) : null}
-        {selected.approval_status === "pending_review" && !hasRejectedDocs && !canSubmitForReview ? (
-          <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3">
+        {selected.approval_status === "pending_review" && !hasRejectedDocs ? (
+          <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3 font-semibold">
             Waiting for admin approval.
+          </p>
+        ) : null}
+        {selected.approval_status === "rejected" && hasRejectedDocs ? (
+          <p className="text-sm text-red-900 bg-red-50 border border-red-200 rounded-xl p-3">
+            Re-upload rejected documents above, then <strong>Submit for review</strong>.
           </p>
         ) : null}
         {selected.approval_status === "rejected" && !hasRejectedDocs ? (
