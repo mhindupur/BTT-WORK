@@ -244,12 +244,16 @@ export default function SmVehicles() {
     () => rows.filter((r) => r.approval_status === "approved" && matchesSearch(r, q)),
     [rows, q]
   );
-  const attentionRows = useMemo(
-    () =>
-      rows.filter(
-        (r) =>
-          ["draft", "pending_review", "rejected"].includes(r.approval_status) && matchesSearch(r, q)
-      ),
+  const pendingReviewRows = useMemo(
+    () => rows.filter((r) => r.approval_status === "pending_review" && matchesSearch(r, q)),
+    [rows, q]
+  );
+  const rejectedRows = useMemo(
+    () => rows.filter((r) => r.approval_status === "rejected" && matchesSearch(r, q)),
+    [rows, q]
+  );
+  const draftRows = useMemo(
+    () => rows.filter((r) => r.approval_status === "draft" && matchesSearch(r, q)),
     [rows, q]
   );
 
@@ -1027,15 +1031,43 @@ export default function SmVehicles() {
         </ul>
       </div>
 
-      {attentionRows.length > 0 && (
+      {pendingReviewRows.length > 0 && (
         <div className="bg-white rounded-2xl border border-amber-200 overflow-hidden shadow-sm">
           <div className="p-3 border-b bg-amber-50">
-            <div className="font-bold text-amber-950">Needs attention ({attentionRows.length})</div>
+            <div className="font-bold text-amber-950">
+              Waiting for admin review ({pendingReviewRows.length})
+            </div>
             <p className="text-xs text-amber-900/80 mt-0.5">
-              Draft, pending review, or rejected — upload documents and send for approval.
+              Sent to admin — waiting for document verification and approval.
             </p>
           </div>
-          <ul className="divide-y">{attentionRows.map(renderVehicleRow)}</ul>
+          <ul className="divide-y">{pendingReviewRows.map(renderVehicleRow)}</ul>
+        </div>
+      )}
+
+      {rejectedRows.length > 0 && (
+        <div className="bg-white rounded-2xl border border-red-200 overflow-hidden shadow-sm">
+          <div className="p-3 border-b bg-red-50">
+            <div className="font-bold text-red-950">
+              Rejected by admin ({rejectedRows.length})
+            </div>
+            <p className="text-xs text-red-900/80 mt-0.5">
+              Fix or re-upload documents, then Submit for review.
+            </p>
+          </div>
+          <ul className="divide-y">{rejectedRows.map(renderVehicleRow)}</ul>
+        </div>
+      )}
+
+      {draftRows.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+          <div className="p-3 border-b bg-slate-50">
+            <div className="font-bold text-slate-800">Drafts ({draftRows.length})</div>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Not submitted yet — finish uploads and Submit for review.
+            </p>
+          </div>
+          <ul className="divide-y">{draftRows.map(renderVehicleRow)}</ul>
         </div>
       )}
     </div>
