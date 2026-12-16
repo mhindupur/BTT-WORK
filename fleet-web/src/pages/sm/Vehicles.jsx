@@ -240,20 +240,43 @@ export default function SmVehicles() {
   }, [docs]);
 
   const q = search.trim().toLowerCase();
+  function hasRejectedDocsOnVehicle(r) {
+    return Number(r?.rejected_doc_count || 0) > 0;
+  }
+
+  /** Vehicle-level reject OR any current document rejected (even while pending_review). */
+  function needsRejectionAction(r) {
+    return r.approval_status === "rejected" || hasRejectedDocsOnVehicle(r);
+  }
+
   const approvedRows = useMemo(
     () => rows.filter((r) => r.approval_status === "approved" && matchesSearch(r, q)),
     [rows, q]
   );
+  /** Waiting on admin — no rejected documents outstanding. */
   const pendingReviewRows = useMemo(
-    () => rows.filter((r) => r.approval_status === "pending_review" && matchesSearch(r, q)),
+    () =>
+      rows.filter(
+        (r) =>
+          r.approval_status === "pending_review" &&
+          !hasRejectedDocsOnVehicle(r) &&
+          matchesSearch(r, q)
+      ),
     [rows, q]
   );
+  /** Rejected vehicle and/or rejected documents that SM must fix. */
   const rejectedRows = useMemo(
-    () => rows.filter((r) => r.approval_status === "rejected" && matchesSearch(r, q)),
+    () => rows.filter((r) => needsRejectionAction(r) && matchesSearch(r, q)),
     [rows, q]
   );
   const draftRows = useMemo(
-    () => rows.filter((r) => r.approval_status === "draft" && matchesSearch(r, q)),
+    () =>
+      rows.filter(
+        (r) =>
+          r.approval_status === "draft" &&
+          !hasRejectedDocsOnVehicle(r) &&
+          matchesSearch(r, q)
+      ),
     [rows, q]
   );
 
@@ -832,8 +855,28 @@ export default function SmVehicles() {
     const isOpen = Number(selectedId) === Number(r.id);
     const needsDocs = ["draft", "rejected", "pending_review"].includes(r.approval_status);
     const canManageDocs = needsDocs || r.approval_status === "approved";
+    const docsRejected = hasRejectedDocsOnVehicle(r);
+    const statusLabel =
+      docsRejected && r.approval_status !== "rejected"
+        ? `Docs rejected — fix (${r.rejected_doc_count})`
+        : APPROVAL_STATUS_LABEL[r.approval_status] || r.approval_status;
+    const statusBadgeCls =
+      docsRejected || r.approval_status === "rejected"
+        ? STATUS_BADGE.rejected
+        : STATUS_BADGE[r.approval_status];
     return (
-      <li key={r.id} className={`p-3 ${isOpen ? "bg-amber-50/80" : isSlaExceeded(r) ? "bg-orange-50" : ""}`}>
+      <li
+        key={r.id}
+        className={`p-3 ${
+          isOpen
+            ? docsRejected || r.approval_status === "rejected"
+              ? "bg-red-50/80"
+              : "bg-amber-50/80"
+            : isSlaExceeded(r)
+              ? "bg-orange-50"
+              : ""
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="font-bold text-btt-navy font-mono">{r.registration_number}</div>
@@ -845,10 +888,8 @@ export default function SmVehicles() {
                 Over SLA age
               </span>
             ) : null}
-            <span
-              className={`inline-block mt-1 px-2 py-0.5 rounded text-xs font-semibold ${STATUS_BADGE[r.approval_status]}`}
-            >
-              {APPROVAL_STATUS_LABEL[r.approval_status] || r.approval_status}
+            <span className={`inline-block mt-1 px-2 py-0.5 rounded text-xs font-semibold ${statusBadgeCls}`}>
+              {statusLabel}
             </span>
             <div className="text-xs text-slate-500 mt-1">
               {r.make_model || r.vehicle_type_name || "—"} · {r.doc_count || 0} doc(s)
@@ -1008,6 +1049,34 @@ export default function SmVehicles() {
         />
       )}
 
+      {rejectedRows.length > 0 && (
+        <div className="bg-white rounded-2xl border border-red-200 overflow-hidden shadow-sm">
+          <div className="p-3 border-b bg-red-50">
+            <div className="font-bold text-red-950">
+              Rejected by admin ({rejectedRows.length})
+            </div>
+            <p className="text-xs text-red-900/80 mt-0.5">
+              Vehicle or document rejected — fix / re-upload, then Submit for review when required.
+            </p>
+          </div>
+          <ul className="divide-y">{rejectedRows.map(renderVehicleRow)}</ul>
+        </div>
+      )}
+
+      {pendingReviewRows.length > 0 && (
+        <div className="bg-white rounded-2xl border border-amber-200 overflow-hidden shadow-sm">
+          <div className="p-3 border-b bg-amber-50">
+            <div className="font-bold text-amber-950">
+              Under admin review ({pendingReviewRows.length})
+            </div>
+            <p className="text-xs text-amber-900/80 mt-0.5">
+              Sent to admin — waiting for document verification and approval.
+            </p>
+          </div>
+          <ul className="divide-y">{pendingReviewRows.map(renderVehicleRow)}</ul>
+        </div>
+      )}
+
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
         <ListToolbar
           title="Approved vehicles"
@@ -1030,34 +1099,6 @@ export default function SmVehicles() {
           )}
         </ul>
       </div>
-
-      {pendingReviewRows.length > 0 && (
-        <div className="bg-white rounded-2xl border border-amber-200 overflow-hidden shadow-sm">
-          <div className="p-3 border-b bg-amber-50">
-            <div className="font-bold text-amber-950">
-              Waiting for admin review ({pendingReviewRows.length})
-            </div>
-            <p className="text-xs text-amber-900/80 mt-0.5">
-              Sent to admin — waiting for document verification and approval.
-            </p>
-          </div>
-          <ul className="divide-y">{pendingReviewRows.map(renderVehicleRow)}</ul>
-        </div>
-      )}
-
-      {rejectedRows.length > 0 && (
-        <div className="bg-white rounded-2xl border border-red-200 overflow-hidden shadow-sm">
-          <div className="p-3 border-b bg-red-50">
-            <div className="font-bold text-red-950">
-              Rejected by admin ({rejectedRows.length})
-            </div>
-            <p className="text-xs text-red-900/80 mt-0.5">
-              Fix or re-upload documents, then Submit for review.
-            </p>
-          </div>
-          <ul className="divide-y">{rejectedRows.map(renderVehicleRow)}</ul>
-        </div>
-      )}
 
       {draftRows.length > 0 && (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">

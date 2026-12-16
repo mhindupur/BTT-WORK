@@ -554,7 +554,9 @@ sm.get("/mine", async (req, res) => {
     await query(
       `SELECT v.*, c.name AS client_name, ${SLA_SELECT},
          (SELECT COUNT(*) FROM vehicle_documents vd
-           WHERE vd.vehicle_id = v.id AND vd.is_current = 1) AS doc_count
+           WHERE vd.vehicle_id = v.id AND vd.is_current = 1) AS doc_count,
+         (SELECT COUNT(*) FROM vehicle_documents vd
+           WHERE vd.vehicle_id = v.id AND vd.is_current = 1 AND vd.status = 'rejected') AS rejected_doc_count
        FROM vehicles v
        JOIN clients c ON c.id = v.client_id
        WHERE v.is_active = 1
