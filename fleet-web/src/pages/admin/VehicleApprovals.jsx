@@ -52,7 +52,7 @@ function dateStr(v) {
 }
 
 export default function AdminVehicleApprovals() {
-  const { setSidebarCollapsed, toggleSidebar } = useLayoutChrome();
+  const { setSidebarCollapsed } = useLayoutChrome();
   const [rows, setRows] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [docs, setDocs] = useState([]);
@@ -364,13 +364,6 @@ export default function AdminVehicleApprovals() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              className="px-3 py-1.5 rounded-lg border text-xs font-semibold text-btt-navy"
-              onClick={toggleSidebar}
-            >
-              Toggle menu
-            </button>
             <button
               type="button"
               className="px-3 py-1.5 rounded-lg border text-xs font-semibold text-slate-700"
