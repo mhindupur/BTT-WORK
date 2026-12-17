@@ -362,7 +362,7 @@ export function detailsPayload(form) {
     driver_blood_group: nullIfEmpty(form.driver_blood_group),
     driver_police_verification_expiry: nullIfEmpty(form.driver_police_verification_expiry),
     driver_badge_expiry: nullIfEmpty(form.driver_badge_expiry),
-    driver_aadhaar_number: sameAsOwner ? null : nullIfEmpty(form.driver_aadhaar_number),
+    driver_aadhaar_number: nullIfEmpty(form.driver_aadhaar_number),
     passbook_category: passbookCategory,
     pan_number: nullIfEmpty(form.pan_number),
     party_aadhaar_number:

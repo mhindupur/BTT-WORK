@@ -1366,30 +1366,28 @@ export default function VehicleInfoFields({
             onPersistFile={persistDriverSpec("DPHOTO")}
             hint="JPG, PNG, or PDF"
           />
-          {!sameAsOwner ? (
-            <>
-              <FileWithPreview
-                label="Driver Aadhaar document"
-                fileKey="driver_aadhaar_file"
-                previewKey="driver_aadhaar_preview_url"
-                value={value}
-                set={set}
-                onShowPreview={onShowPreview}
-                existingName={value.driver_aadhaar_saved_name || ""}
-                onPersistFile={persistDriverSpec("DAADHAAR")}
-              />
-              <Labeled label="Driver Aadhaar number">
-                <input
-                  className={`${inputCls} font-mono`}
-                  value={value.driver_aadhaar_number || ""}
-                  onChange={(e) => set({ driver_aadhaar_number: digitsOnly(e.target.value, 12) })}
-                  inputMode="numeric"
-                  maxLength={12}
-                  placeholder="12 digits"
-                />
-              </Labeled>
-            </>
-          ) : null}
+          <FileWithPreview
+            label="Driver Aadhaar document"
+            fileKey="driver_aadhaar_file"
+            previewKey="driver_aadhaar_preview_url"
+            value={value}
+            set={set}
+            onShowPreview={onShowPreview}
+            existingName={value.driver_aadhaar_saved_name || ""}
+            savedNameKey="driver_aadhaar_saved_name"
+            onPersistFile={persistDriverSpec("DAADHAAR")}
+            hint="PDF, JPG, JPEG, or PNG"
+          />
+          <Labeled label="Driver Aadhaar number">
+            <input
+              className={`${inputCls} font-mono`}
+              value={value.driver_aadhaar_number || ""}
+              onChange={(e) => set({ driver_aadhaar_number: digitsOnly(e.target.value, 12) })}
+              inputMode="numeric"
+              maxLength={12}
+              placeholder="12 digits"
+            />
+          </Labeled>
         </div>
       </div>
 

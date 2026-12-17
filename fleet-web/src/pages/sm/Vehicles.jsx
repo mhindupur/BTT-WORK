@@ -406,7 +406,6 @@ export default function SmVehicles() {
       });
     }
     for (const spec of DRIVER_DOC_UPLOAD_SPECS) {
-      if (spec.docType === "DAADHAAR" && sourceForm.driver_same_as_owner) continue;
       const file = bag[spec.docType] || sourceForm[spec.fileKey];
       if (!(file instanceof File)) continue;
       uploads.push({
