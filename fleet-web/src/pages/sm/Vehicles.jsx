@@ -107,6 +107,8 @@ export default function SmVehicles() {
   const [vehicleTypes, setVehicleTypes] = useState([]);
   const [gpsVendors, setGpsVendors] = useState([]);
   const [search, setSearch] = useState("");
+  /** all | rejected | under_review */
+  const [listTab, setListTab] = useState("all");
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [saving, setSaving] = useState(false);
@@ -269,16 +271,16 @@ export default function SmVehicles() {
     () => rows.filter((r) => needsRejectionAction(r) && matchesSearch(r, q)),
     [rows, q]
   );
-  const draftRows = useMemo(
-    () =>
-      rows.filter(
-        (r) =>
-          r.approval_status === "draft" &&
-          !hasRejectedDocsOnVehicle(r) &&
-          matchesSearch(r, q)
-      ),
+  const allTabRows = useMemo(
+    () => rows.filter((r) => matchesSearch(r, q)),
     [rows, q]
   );
+  const tabRows =
+    listTab === "rejected"
+      ? rejectedRows
+      : listTab === "under_review"
+        ? pendingReviewRows
+        : allTabRows;
 
   function exportApproved() {
     downloadExcel({
@@ -852,9 +854,12 @@ export default function SmVehicles() {
 
   function renderVehicleRow(r) {
     const isOpen = Number(selectedId) === Number(r.id);
-    const needsDocs = ["draft", "rejected", "pending_review"].includes(r.approval_status);
-    const canManageDocs = needsDocs || r.approval_status === "approved";
     const docsRejected = hasRejectedDocsOnVehicle(r);
+    const waitingAdmin =
+      r.approval_status === "pending_review" && !docsRejected;
+    const needsDocs = ["draft", "rejected"].includes(r.approval_status) || docsRejected;
+    const canManageDocs =
+      needsDocs || r.approval_status === "approved" || (waitingAdmin && isOpen);
     const statusLabel =
       docsRejected && r.approval_status !== "rejected"
         ? `Docs rejected — fix (${r.rejected_doc_count})`
@@ -895,7 +900,11 @@ export default function SmVehicles() {
               {r.owner_name ? ` · ${r.owner_name}` : ""}
             </div>
           </div>
-          {canManageDocs ? (
+          {waitingAdmin && !isOpen ? (
+            <span className="px-3 py-2 rounded-xl text-sm font-semibold bg-amber-100 text-amber-950 border border-amber-200">
+              Waiting for approval
+            </span>
+          ) : canManageDocs ? (
             <button
               type="button"
               className={`px-3 py-2 rounded-xl font-semibold text-sm ${
@@ -903,7 +912,13 @@ export default function SmVehicles() {
               }`}
               onClick={() => toggleSelect(r.id)}
             >
-              {isOpen ? "Hide uploads" : needsDocs ? "Upload docs" : "View / renew docs"}
+              {isOpen
+                ? "Hide uploads"
+                : needsDocs
+                  ? "Upload docs"
+                  : r.approval_status === "approved"
+                    ? "View / renew docs"
+                    : "View docs"}
             </button>
           ) : null}
         </div>
@@ -918,8 +933,8 @@ export default function SmVehicles() {
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-bold text-btt-navy">Vehicles</h1>
           <p className="text-sm text-slate-600 mt-1">
-            Approved vehicles for your site are listed below. Use <strong>Add vehicle</strong> to submit a
-            new one for admin review.
+            Use the tabs to switch between all vehicles, rejections, and items under admin review. Use{" "}
+            <strong>Add vehicle</strong> to submit a new one.
           </p>
         </div>
         <button
@@ -1048,68 +1063,85 @@ export default function SmVehicles() {
         />
       )}
 
-      {rejectedRows.length > 0 && (
-        <div className="bg-white rounded-2xl border border-red-200 overflow-hidden shadow-sm">
-          <div className="p-3 border-b bg-red-50">
-            <div className="font-bold text-red-950">
-              Rejected by admin ({rejectedRows.length})
-            </div>
-            <p className="text-xs text-red-900/80 mt-0.5">
-              Vehicle or document rejected — fix / re-upload, then Submit for review when required.
-            </p>
-          </div>
-          <ul className="divide-y">{rejectedRows.map(renderVehicleRow)}</ul>
-        </div>
-      )}
-
-      {pendingReviewRows.length > 0 && (
-        <div className="bg-white rounded-2xl border border-amber-200 overflow-hidden shadow-sm">
-          <div className="p-3 border-b bg-amber-50">
-            <div className="font-bold text-amber-950">
-              Under admin review ({pendingReviewRows.length})
-            </div>
-            <p className="text-xs text-amber-900/80 mt-0.5">
-              Sent to admin — waiting for document verification and approval.
-            </p>
-          </div>
-          <ul className="divide-y">{pendingReviewRows.map(renderVehicleRow)}</ul>
-        </div>
-      )}
-
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+        <div className="flex flex-wrap gap-1 p-2 border-b bg-slate-50">
+          {[
+            { id: "all", label: "All Vehicles", count: allTabRows.length },
+            { id: "rejected", label: "Rejected", count: rejectedRows.length },
+            { id: "under_review", label: "Under review", count: pendingReviewRows.length },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                setListTab(t.id);
+                setSelectedId(null);
+              }}
+              className={`px-3 py-2 rounded-xl text-sm font-semibold border ${
+                listTab === t.id
+                  ? t.id === "rejected"
+                    ? "bg-red-700 text-white border-red-700"
+                    : t.id === "under_review"
+                      ? "bg-amber-700 text-white border-amber-700"
+                      : "bg-btt-navy text-white border-btt-navy"
+                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
+              }`}
+            >
+              {t.label}
+              <span className="ml-1.5 tabular-nums opacity-90">({t.count})</span>
+            </button>
+          ))}
+        </div>
+
         <ListToolbar
-          title="Approved vehicles"
-          count={approvedRows.length}
-          totalCount={rows.filter((r) => r.approval_status === "approved").length}
+          title={
+            listTab === "rejected"
+              ? "Rejected by admin"
+              : listTab === "under_review"
+                ? "Under admin review"
+                : "All vehicles"
+          }
+          count={tabRows.length}
+          totalCount={
+            listTab === "rejected"
+              ? rejectedRows.length
+              : listTab === "under_review"
+                ? pendingReviewRows.length
+                : rows.length
+          }
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search registration, serial, owner, type…"
-          onExport={exportApproved}
-          exportDisabled={!approvedRows.length}
+          onExport={listTab === "all" ? exportApproved : undefined}
+          exportDisabled={listTab === "all" ? !approvedRows.length : true}
         />
+
+        {listTab === "rejected" ? (
+          <p className="px-4 py-2 text-xs text-red-900 bg-red-50 border-b border-red-100">
+            Vehicle or document rejected — fix / re-upload, then Submit for review when required.
+          </p>
+        ) : null}
+        {listTab === "under_review" ? (
+          <p className="px-4 py-2 text-xs text-amber-900 bg-amber-50 border-b border-amber-100">
+            Sent to admin — waiting for document verification and approval.
+          </p>
+        ) : null}
+
         <ul className="divide-y">
-          {approvedRows.map(renderVehicleRow)}
-          {!approvedRows.length && (
+          {tabRows.map(renderVehicleRow)}
+          {!tabRows.length && (
             <li className="p-4 text-slate-500 text-sm">
-              {rows.some((r) => r.approval_status === "approved")
-                ? "No approved vehicles match your search."
-                : "No approved vehicles yet. Click Add vehicle to submit one."}
+              {listTab === "rejected"
+                ? "No rejected vehicles right now."
+                : listTab === "under_review"
+                  ? "No vehicles waiting for admin review."
+                  : rows.length
+                    ? "No vehicles match your search."
+                    : "No vehicles yet. Click Add vehicle to submit one."}
             </li>
           )}
         </ul>
       </div>
-
-      {draftRows.length > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-          <div className="p-3 border-b bg-slate-50">
-            <div className="font-bold text-slate-800">Drafts ({draftRows.length})</div>
-            <p className="text-xs text-slate-600 mt-0.5">
-              Not submitted yet — finish uploads and Submit for review.
-            </p>
-          </div>
-          <ul className="divide-y">{draftRows.map(renderVehicleRow)}</ul>
-        </div>
-      )}
     </div>
   );
 }

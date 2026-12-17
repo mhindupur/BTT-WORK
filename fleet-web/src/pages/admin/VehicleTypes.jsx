@@ -109,21 +109,6 @@ export default function AdminVehicleTypes() {
     }
   }
 
-  async function remove(row) {
-    if (!window.confirm(`Remove or disable "${row.name}"?`)) return;
-    setErr("");
-    setMsg("");
-    try {
-      const { data, status } = await api.delete(`/vehicle-types/${row.id}`);
-      if (status === 200 && data?.soft_disabled) {
-        setMsg(`"${row.name}" is used by vehicles — disabled instead of deleted.`);
-      }
-      await load();
-    } catch (ex) {
-      setErr(ex.response?.data?.error || ex.message);
-    }
-  }
-
   return (
     <div className="space-y-6 max-w-3xl">
       <div>
@@ -236,9 +221,6 @@ export default function AdminVehicleTypes() {
                     </button>
                     <button type="button" className="text-slate-700 font-medium hover:underline" onClick={() => toggleActive(r)}>
                       {active ? "Deactivate" : "Activate"}
-                    </button>
-                    <button type="button" className="text-red-700 font-medium hover:underline" onClick={() => remove(r)}>
-                      Delete
                     </button>
                   </div>
                 </td>

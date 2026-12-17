@@ -326,21 +326,6 @@ export default function AdminVehicleApprovals() {
     }
   }
 
-  async function verifyAllPending() {
-    const pending = pendingVerifyDocs.filter((d) => d.status === "pending");
-    if (!pending.length) return;
-    setErr("");
-    try {
-      for (const d of pending) {
-        await api.post(`/admin/vehicles/documents/${d.id}/approve`);
-      }
-      await loadDocs(selectedId);
-    } catch (ex) {
-      setErr(ex.response?.data?.error || ex.message);
-      await loadDocs(selectedId).catch(() => {});
-    }
-  }
-
   async function rejectDoc() {
     if (!docReject?.id) return;
     if (!docReject.note?.trim()) return setErr("Write why this document is rejected.");
@@ -367,14 +352,15 @@ export default function AdminVehicleApprovals() {
   // Full-screen review workspace
   if (selected) {
     return (
-      <div className="w-full min-w-0 -m-4 sm:-m-6 min-h-[calc(100dvh-0px)] flex flex-col bg-btt-soft">
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 bg-white border-b border-slate-200">
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold text-btt-navy truncate">
-              Review {selected.registration_number}
+      <div className="w-full min-w-0 -mx-4 sm:-mx-6 -mb-6 min-h-[calc(100dvh-3.5rem)] flex flex-col bg-btt-soft">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-3 sm:px-4 py-3 bg-white border-b border-slate-200 relative z-20">
+          <div className="min-w-0 flex-1 pr-2">
+            <h2 className="text-lg sm:text-xl font-bold text-btt-navy break-all">
+              Review{" "}
+              <span className="font-mono tracking-wide">{selected.registration_number}</span>
             </h2>
-            <p className="text-xs text-slate-600">
-              Checklist 40% · Preview 60% — drag the divider to resize. Left menu is hidden for space.
+            <p className="text-xs text-slate-600 mt-0.5">
+              Checklist 40% · Preview 60% — drag the divider to resize.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -581,22 +567,13 @@ export default function AdminVehicleApprovals() {
 
                 <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2 sticky bottom-0">
                   {!allDocsVerifiedOk ? (
-                    <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2 space-y-2">
+                    <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2">
                       <p>
                         Click Verify OK on each uploaded document ({verifiedOkCount}/
                         {docsNeedingVerify.length}) before Approve is enabled
                         {rcCoversFc || rcCoversPuc ? " · FC/PUC skipped (RC covers)" : ""}.
                         Verify OK advances the preview to the next pending document.
                       </p>
-                      {pendingVerifyDocs.some((d) => d.status === "pending") ? (
-                        <button
-                          type="button"
-                          onClick={verifyAllPending}
-                          className="px-2.5 py-1.5 rounded-lg bg-green-700 text-white text-xs font-semibold"
-                        >
-                          Verify OK on all pending
-                        </button>
-                      ) : null}
                     </div>
                   ) : null}
                   <div className="flex flex-wrap gap-2">
