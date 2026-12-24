@@ -586,31 +586,35 @@ export default function AdminPayments() {
 
       {viewLine && (
         <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/40 p-3">
-          <div className="w-full max-w-[460px] max-h-[92vh] overflow-y-auto rounded-2xl bg-btt-soft shadow-xl border border-slate-200 p-4">
-            <div className="flex justify-end mb-2">
+          <div className="relative w-full max-w-[460px] max-h-[92vh] flex flex-col rounded-2xl bg-btt-soft shadow-xl border border-slate-200 overflow-hidden">
+            <div className="shrink-0 flex justify-end px-3 pt-3 pb-1 bg-btt-soft">
               <button
                 type="button"
-                className="text-slate-500 hover:text-slate-800 text-sm font-semibold"
+                aria-label="Close payment advice"
+                title="Close"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
                 onClick={() => setViewLine(null)}
               >
-                Close
+                <span aria-hidden className="text-xl leading-none">×</span>
               </button>
             </div>
-            <PaymentAdviceCard
-              data={{
-                ...viewLine,
-                net_payable: viewLine.total_paid_rs,
-              }}
-              viewedNote="Payment advice viewed and recorded."
-            />
-            <a
-              className="mt-3 block text-center text-xs font-semibold text-btt-navy hover:underline break-all"
-              href={`${origin}/pay/${viewLine.public_token}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open WhatsApp payment link
-            </a>
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+              <PaymentAdviceCard
+                data={{
+                  ...viewLine,
+                  net_payable: viewLine.total_paid_rs,
+                }}
+                viewedNote="Payment advice viewed and recorded."
+              />
+              <a
+                className="mt-3 block text-center text-xs font-semibold text-btt-navy hover:underline break-all"
+                href={`${origin}/pay/${viewLine.public_token}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open WhatsApp payment link
+              </a>
+            </div>
           </div>
         </div>
       )}

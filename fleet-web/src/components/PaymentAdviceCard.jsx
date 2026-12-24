@@ -119,12 +119,8 @@ function HsbcAdviceCard({ data, advice, viewedNote, children }) {
   const bank = advice.bank || [];
   return (
     <div className="max-w-[420px] w-full mx-auto">
-      <div className="flex items-center gap-3 mb-4 text-btt-navy">
+      <div className="flex items-center mb-4">
         <img src={logo} alt="NUCLICK" className="h-11 w-auto object-contain" />
-        <div>
-          <div className="text-[22px] font-extrabold tracking-[0.04em] leading-none">NUCLICK</div>
-          <div className="mt-1 text-xs font-semibold text-slate-500">Payment advice</div>
-        </div>
       </div>
       <div className="bg-white border border-[#dbe7f0] rounded-[18px] overflow-hidden shadow-brand">
         <div className="bg-[#0B4F8C] text-white px-[18px] py-3 border-b border-white/10">
@@ -268,12 +264,8 @@ export default function PaymentAdviceCard({ data, viewedNote = "", children = nu
 
   return (
     <div className="max-w-[420px] w-full mx-auto">
-      <div className="flex items-center gap-3 mb-4 text-btt-navy">
+      <div className="flex items-center mb-4">
         <img src={logo} alt="NUCLICK" className="h-11 w-auto object-contain" />
-        <div>
-          <div className="text-[22px] font-extrabold tracking-[0.04em] leading-none">NUCLICK</div>
-          <div className="mt-1 text-xs font-semibold text-slate-500">Payment advice</div>
-        </div>
       </div>
 
       {data?.is_hold ? (
