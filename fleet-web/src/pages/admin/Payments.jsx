@@ -3,7 +3,6 @@ import api from "../../api";
 import { downloadExcel, excelStamp } from "../../utils/exportExcel";
 import PaymentAdviceCard from "../../components/PaymentAdviceCard";
 import SearchableSelect from "../../components/SearchableSelect";
-import { clientLabel } from "../../utils/vehicleReg";
 
 const STATUS_FILTERS = [
   { id: "all", label: "All" },
@@ -52,20 +51,40 @@ export default function AdminPayments() {
   const [busy, setBusy] = useState(false);
   const [selectedFile, setSelectedFile] = useState(null);
   const [viewLine, setViewLine] = useState(null);
-  const [clients, setClients] = useState([]);
-  const [clientId, setClientId] = useState("");
+  const [sites, setSites] = useState([]);
+  const [siteId, setSiteId] = useState("");
+  const [newSiteName, setNewSiteName] = useState("");
 
   const companyOptions = useMemo(
     () =>
-      clients
-        .filter((c) => !(c.is_active === 0 || c.is_active === false))
-        .map((c) => ({
-          value: String(c.id),
-          label: clientLabel(c),
-          searchText: `${c.name || ""} ${c.site_code || ""}`,
-        })),
-    [clients]
+      sites.map((s) => ({
+        value: String(s.id),
+        label: s.name,
+        searchText: s.name || "",
+      })),
+    [sites]
   );
+
+  async function loadSites() {
+    const { data } = await api.get("/admin/payments/sites");
+    setSites(data || []);
+  }
+
+  async function addSite(e) {
+    e.preventDefault();
+    const name = newSiteName.trim();
+    if (!name) return;
+    setErr("");
+    try {
+      const { data } = await api.post("/admin/payments/sites", { name });
+      setNewSiteName("");
+      await loadSites();
+      if (data?.id) setSiteId(String(data.id));
+      setMsg(`Site ${data?.name || name} is ready for upload.`);
+    } catch (ex) {
+      setErr(ex.response?.data?.error || ex.message);
+    }
+  }
 
   async function loadBatches() {
     const { data } = await api.get("/admin/payments/batches");
@@ -74,10 +93,7 @@ export default function AdminPayments() {
 
   useEffect(() => {
     loadBatches().catch(console.error);
-    api
-      .get("/clients")
-      .then((r) => setClients(r.data || []))
-      .catch(() => setClients([]));
+    loadSites().catch(() => setSites([]));
     api
       .get("/admin/payments/whatsapp-config")
       .then((r) => setWaConfig(r.data))
@@ -100,8 +116,8 @@ export default function AdminPayments() {
   }
 
   async function runPaymentReport() {
-    if (!clientId) {
-      setErr("Select a company from the dropdown before uploading.");
+    if (!siteId) {
+      setErr("Select a site from the dropdown before uploading.");
       return;
     }
     if (!selectedFile) {
@@ -113,7 +129,7 @@ export default function AdminPayments() {
     setErr("");
     const fd = new FormData();
     fd.append("file", selectedFile);
-    fd.append("client_id", String(clientId));
+    fd.append("payment_site_id", String(siteId));
     if (periodLabel.trim()) fd.append("period_label", periodLabel.trim());
     try {
       const { data } = await api.post("/admin/payments/uploads", fd);
@@ -242,8 +258,7 @@ export default function AdminPayments() {
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-btt-navy">Payments</h1>
         <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-          Select the <strong>company</strong>, then upload that company’s{" "}
-          <strong>Billing Format</strong> workbook (all site sheets). Rows with{" "}
+          Select the <strong>site</strong>, then upload that site’s billing workbook. Rows with{" "}
           <strong>HOLD</strong> in Remarks skip WhatsApp. Everyone else with a{" "}
           <strong>Mobile No.</strong> gets a NUCLICK pay link. After upload, review Delivered vs On Hold,
           edit held lines, then send WhatsApp.
@@ -290,20 +305,34 @@ export default function AdminPayments() {
       <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">
-            Company <span className="text-red-600">*</span>
+            Site <span className="text-red-600">*</span>
           </label>
           <SearchableSelect
             options={companyOptions}
-            value={clientId}
-            onChange={setClientId}
-            placeholder="Select company"
-            searchPlaceholder="Search company name or site code…"
+            value={siteId}
+            onChange={setSiteId}
+            placeholder="Select site"
+            searchPlaceholder="Search site name…"
             required
-            emptyLabel="No company matches your search"
+            emptyLabel="No site matches your search"
           />
           <p className="mt-1 text-xs text-slate-500">
-            Search and select the company first, then upload that company’s payment Excel.
+            Search and select the site first, then upload that site’s payment Excel.
           </p>
+          <form onSubmit={addSite} className="mt-2 flex flex-col sm:flex-row gap-2">
+            <input
+              className="flex-1 border rounded-lg px-3 py-2 text-sm"
+              placeholder="Add site name"
+              value={newSiteName}
+              onChange={(e) => setNewSiteName(e.target.value)}
+            />
+            <button
+              type="submit"
+              className="px-3 py-2 rounded-lg border border-slate-300 text-sm font-semibold text-btt-navy"
+            >
+              Add site
+            </button>
+          </form>
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-end gap-3">
@@ -336,12 +365,12 @@ export default function AdminPayments() {
               type="file"
               accept=".xlsx,.xls"
               onChange={onFile}
-              disabled={!clientId}
+              disabled={!siteId}
               className="block w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-btt-navy file:text-white file:text-sm disabled:opacity-50"
             />
             <button
               type="button"
-              disabled={!clientId || !selectedFile || busy}
+              disabled={!siteId || !selectedFile || busy}
               onClick={runPaymentReport}
               className="shrink-0 rounded-lg bg-btt-accent text-white px-4 py-2.5 text-sm font-semibold disabled:opacity-40 min-h-[44px]"
             >

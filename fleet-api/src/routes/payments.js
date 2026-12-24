@@ -16,10 +16,13 @@ function asyncHandler(fn) {
 function parseLineDetails(raw) {
   if (raw == null) return [];
   if (Array.isArray(raw)) return raw;
+  if (typeof raw === "object") return raw;
   if (typeof raw === "string") {
     try {
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
+      if (Array.isArray(parsed)) return parsed;
+      if (parsed && typeof parsed === "object") return parsed;
+      return [];
     } catch {
       return [];
     }
@@ -32,14 +35,18 @@ function isHoldRemarks(remarks) {
 }
 
 function publicPayload(line, batchPeriod) {
-  const details = parseLineDetails(line.line_details).filter((d) => {
-    if (!d || d.value == null || d.value === "") return false;
-    if (typeof d.value === "number" && d.value === 0) return false;
-    return true;
-  });
+  const parsed = parseLineDetails(line.line_details);
+  const details = Array.isArray(parsed)
+    ? parsed.filter((d) => {
+        if (!d || d.value == null || d.value === "") return false;
+        if (typeof d.value === "number" && d.value === 0) return false;
+        return true;
+      })
+    : parsed;
   return {
     vehicle_registration: line.vehicle_registration,
     owner_name: line.owner_name,
+    owner_mobile: line.owner_mobile || null,
     sheet_name: line.sheet_name || null,
     period_label: line.period_label_override || line.sheet_period || batchPeriod || line.period_label || null,
     remarks: line.remarks || null,
@@ -121,22 +128,37 @@ admin.post(
   asyncHandler(async (req, res) => {
     if (!req.file) return res.status(400).json({ error: "file required" });
 
-    const clientId = Number(req.body?.client_id);
-    if (!clientId || Number.isNaN(clientId)) {
-      return res.status(400).json({ error: "Select a company before uploading the payment Excel." });
+    const siteId = Number(req.body?.payment_site_id || req.body?.client_id);
+    if (!siteId || Number.isNaN(siteId)) {
+      return res.status(400).json({ error: "Select a site before uploading the payment Excel." });
     }
-    const client = await queryOne("SELECT id, name, site_code, is_active FROM clients WHERE id = ?", [
-      clientId,
-    ]);
-    if (!client) return res.status(400).json({ error: "Selected company was not found." });
-    if (client.is_active === 0 || client.is_active === false) {
-      return res.status(400).json({ error: "Selected company is inactive." });
-    }
+    const site = await queryOne("SELECT id, name FROM payment_sites WHERE id = ?", [siteId]);
+    if (!site) return res.status(400).json({ error: "Selected site was not found." });
 
-    const parsed = parseBillingWorkbook(req.file.buffer);
+    const storedRates = await query(
+      "SELECT slab, trip_type, rate_per_trip AS rate FROM payment_rate_cards ORDER BY id"
+    );
+    const parsed = parseBillingWorkbook(req.file.buffer, {
+      siteName: site.name,
+      storedRates,
+    });
+    if (parsed.rate_card?.length) {
+      for (const row of parsed.rate_card) {
+        await execute(
+          `INSERT INTO payment_rate_cards (slab, trip_type, rate_per_trip) VALUES (?,?,?)
+           ON DUPLICATE KEY UPDATE trip_type = VALUES(trip_type), rate_per_trip = VALUES(rate_per_trip)`,
+          [row.slab, row.trip_type, row.rate]
+        );
+      }
+    }
+    if (parsed.site_names?.length) {
+      for (const name of parsed.site_names) {
+        await execute("INSERT IGNORE INTO payment_sites (name) VALUES (?)", [name]);
+      }
+    }
     if (!parsed.lines.length) {
       return res.status(400).json({
-        error: "No payment rows found. Use the client Billing Format workbook (all site sheets).",
+        error: "No payment rows found. Upload the selected site's billing workbook.",
       });
     }
 
@@ -151,8 +173,8 @@ admin.post(
     try {
       await conn.beginTransaction();
       const [bres] = await conn.execute(
-        "INSERT INTO payment_batches (uploaded_by, client_id, period_label, original_filename) VALUES (?,?,?,?)",
-        [req.user.id, clientId, period_label, req.file.originalname]
+        "INSERT INTO payment_batches (uploaded_by, payment_site_id, period_label, original_filename) VALUES (?,?,?,?)",
+        [req.user.id, siteId, period_label, req.file.originalname]
       );
       batchId = bres.insertId;
 
@@ -237,9 +259,8 @@ admin.post(
 
     res.status(201).json({
       batch_id: batchId,
-      client_id: clientId,
-      client_name: client.name,
-      client_site_code: client.site_code,
+      payment_site_id: siteId,
+      client_name: site.name,
       lines: inserted.length,
       sheet_count: parsed.sheet_count,
       period_label,
@@ -255,11 +276,30 @@ admin.post(
 );
 
 admin.get(
+  "/sites",
+  asyncHandler(async (_req, res) => {
+    const rows = await query("SELECT id, name FROM payment_sites ORDER BY name");
+    res.json(rows);
+  })
+);
+
+admin.post(
+  "/sites",
+  asyncHandler(async (req, res) => {
+    const name = String(req.body?.name || "").trim().replace(/\s+/g, " ");
+    if (!name) return res.status(400).json({ error: "Site name required" });
+    await execute("INSERT IGNORE INTO payment_sites (name) VALUES (?)", [name]);
+    const row = await queryOne("SELECT id, name FROM payment_sites WHERE name = ?", [name]);
+    res.status(201).json(row);
+  })
+);
+
+admin.get(
   "/batches",
   asyncHandler(async (_req, res) => {
     const rows = await query(
       `SELECT b.*, u.full_name AS uploaded_by_name,
-        c.name AS client_name, c.site_code AS client_site_code,
+        COALESCE(ps.name, c.name) AS client_name, c.site_code AS client_site_code,
         (SELECT COUNT(*) FROM payment_lines pl WHERE pl.batch_id = b.id) AS line_count,
         (SELECT COUNT(*) FROM payment_lines pl WHERE pl.batch_id = b.id AND pl.whatsapp_status = 'sent') AS sent_count,
         (SELECT COUNT(*) FROM payment_lines pl WHERE pl.batch_id = b.id AND pl.is_hold = 1) AS hold_count,
@@ -267,6 +307,7 @@ admin.get(
         (SELECT COUNT(*) FROM payment_lines pl WHERE pl.batch_id = b.id AND pl.whatsapp_status = 'skipped_no_mobile') AS no_mobile_count
        FROM payment_batches b
        JOIN users u ON u.id = b.uploaded_by
+       LEFT JOIN payment_sites ps ON ps.id = b.payment_site_id
        LEFT JOIN clients c ON c.id = b.client_id
        ORDER BY b.id DESC`
     );
@@ -346,14 +387,16 @@ admin.patch(
     let line_details = parseLineDetails(line.line_details);
     if (Array.isArray(body.line_details)) {
       line_details = body.line_details;
-    } else if (body.total_paid_rs !== undefined) {
+    } else if (body.total_paid_rs !== undefined && Array.isArray(line_details)) {
       // Keep Net Payable detail in sync when editing amount
       const idx = line_details.findIndex((d) => /net\s*pay/i.test(String(d.label || "")));
       if (idx >= 0) {
         line_details[idx] = { ...line_details[idx], value: total_paid_rs, highlight: "payable" };
       }
+    } else if (body.total_paid_rs !== undefined && line_details?.format === "hsbc_v1") {
+      line_details = { ...line_details, net_payable: total_paid_rs };
     }
-    if (body.remarks !== undefined) {
+    if (body.remarks !== undefined && Array.isArray(line_details)) {
       const ridx = line_details.findIndex((d) => /remark/i.test(String(d.label || "")));
       if (remarks) {
         const entry = { label: "Remarks", value: remarks, highlight: "remark" };

@@ -3,6 +3,7 @@
  * Safe to run on every boot (idempotent).
  */
 import { pool } from "./db.js";
+import { PAYMENT_RATE_SEED, PAYMENT_SITE_SEED } from "./services/paymentCatalog.js";
 
 const ALTERS = [
   {
@@ -73,6 +74,51 @@ export async function ensurePaymentSchema() {
   }
   if (!(await indexExists("payment_batches", "ix_pay_batch_client"))) {
     await pool.execute("ALTER TABLE payment_batches ADD KEY ix_pay_batch_client (client_id)");
+  }
+
+  await pool.execute(`
+    CREATE TABLE IF NOT EXISTS payment_sites (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      name VARCHAR(255) NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_payment_sites_name (name)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+  await pool.execute(`
+    CREATE TABLE IF NOT EXISTS payment_rate_cards (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      slab VARCHAR(64) NOT NULL,
+      trip_type VARCHAR(64) NOT NULL,
+      rate_per_trip DECIMAL(12,2) NOT NULL,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_payment_rate_slab (slab)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  if (!(await columnExists("payment_batches", "payment_site_id"))) {
+    await pool.execute(
+      "ALTER TABLE payment_batches ADD COLUMN payment_site_id BIGINT UNSIGNED NULL AFTER client_id"
+    );
+    console.log("[schema] payment_batches.+payment_site_id");
+  }
+
+  const [siteCount] = await pool.execute("SELECT COUNT(*) AS c FROM payment_sites");
+  if (Number(siteCount[0]?.c || 0) === 0) {
+    for (const name of PAYMENT_SITE_SEED) {
+      await pool.execute("INSERT IGNORE INTO payment_sites (name) VALUES (?)", [name]);
+    }
+    console.log("[schema] payment_sites seeded");
+  }
+
+  const [rateCount] = await pool.execute("SELECT COUNT(*) AS c FROM payment_rate_cards");
+  if (Number(rateCount[0]?.c || 0) === 0) {
+    for (const [slab, tripType, rate] of PAYMENT_RATE_SEED) {
+      await pool.execute(
+        "INSERT IGNORE INTO payment_rate_cards (slab, trip_type, rate_per_trip) VALUES (?,?,?)",
+        [slab, tripType, rate]
+      );
+    }
+    console.log("[schema] payment_rate_cards seeded");
   }
 
   // Backfill older rows that already sent WhatsApp

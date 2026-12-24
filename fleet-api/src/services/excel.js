@@ -1,4 +1,5 @@
 import XLSX from "xlsx";
+import { parseHsbcWorkbook } from "./hsbcBilling.js";
 
 export function parseSheetRows(buffer) {
   const wb = XLSX.read(buffer, { type: "buffer" });
@@ -282,7 +283,10 @@ function sumDeductions(headers, values) {
  * Parse client Billing_Format.xlsx (all sheets).
  * @returns {{ lines: object[], sheet_count: number, period_hint: string|null }}
  */
-export function parseBillingWorkbook(buffer) {
+export function parseBillingWorkbook(buffer, opts = {}) {
+  const hsbc = parseHsbcWorkbook(buffer, opts);
+  if (hsbc.lines.length) return hsbc;
+
   const wb = XLSX.read(buffer, { type: "buffer", cellDates: true });
   const lines = [];
   let periodHint = null;
