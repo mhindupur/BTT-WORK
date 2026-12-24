@@ -12,6 +12,20 @@ const STATUS_FILTERS = [
   { id: "no_mobile", label: "No mobile" },
 ];
 
+function formatIst(value) {
+  if (!value) return "—";
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value).replace("T", " ").slice(0, 19);
+  return `${d.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  })} IST`;
+}
+
 function statusBadge(line) {
   if (line.is_hold || line.whatsapp_status === "skipped_hold") {
     return { text: "On Hold", className: "bg-orange-100 text-orange-900 border-orange-200" };
@@ -54,6 +68,8 @@ export default function AdminPayments() {
   const [sites, setSites] = useState([]);
   const [siteId, setSiteId] = useState("");
   const [newSiteName, setNewSiteName] = useState("");
+  const [ownerQueries, setOwnerQueries] = useState([]);
+  const [queryScope, setQueryScope] = useState("all");
 
   const companyOptions = useMemo(
     () =>
@@ -91,9 +107,15 @@ export default function AdminPayments() {
     setBatches(data);
   }
 
+  async function loadQueries() {
+    const { data } = await api.get("/admin/payments/queries");
+    setOwnerQueries(data || []);
+  }
+
   useEffect(() => {
     loadBatches().catch(console.error);
     loadSites().catch(() => setSites([]));
+    loadQueries().catch(() => setOwnerQueries([]));
     api
       .get("/admin/payments/whatsapp-config")
       .then((r) => setWaConfig(r.data))
@@ -106,6 +128,7 @@ export default function AdminPayments() {
     if (status && status !== "all") q.set("status", status);
     const { data } = await api.get(`/admin/payments/lines?${q}`);
     setLines(data);
+    return data;
   }
 
   function onFile(e) {
@@ -250,6 +273,13 @@ export default function AdminPayments() {
       no_mobile: b.no_mobile_count,
     };
   }, [batches, batchId]);
+
+  const visibleQueries = useMemo(() => {
+    if (queryScope === "batch" && batchId) {
+      return ownerQueries.filter((q) => String(q.batch_id) === String(batchId));
+    }
+    return ownerQueries;
+  }, [ownerQueries, queryScope, batchId]);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
@@ -411,6 +441,101 @@ export default function AdminPayments() {
         )}
       </div>
 
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 className="font-semibold text-btt-navy">Owner queries</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Messages submitted from the payment preview link.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setQueryScope("all")}
+              className={`text-xs font-semibold rounded-lg px-2.5 py-1.5 border ${
+                queryScope === "all"
+                  ? "bg-btt-navy text-white border-btt-navy"
+                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              All queries ({ownerQueries.length})
+            </button>
+            <button
+              type="button"
+              disabled={!batchId}
+              onClick={() => setQueryScope("batch")}
+              className={`text-xs font-semibold rounded-lg px-2.5 py-1.5 border disabled:opacity-40 ${
+                queryScope === "batch"
+                  ? "bg-btt-navy text-white border-btt-navy"
+                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              This report
+            </button>
+            <button
+              type="button"
+              className="text-xs font-semibold rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-700 hover:bg-slate-50"
+              onClick={() => loadQueries().catch(() => setOwnerQueries([]))}
+            >
+              Refresh
+            </button>
+          </div>
+        </div>
+        {visibleQueries.length === 0 ? (
+          <p className="text-sm text-slate-500">No owner queries yet.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {visibleQueries.map((q) => (
+              <li key={q.id} className="py-3 first:pt-0 last:pb-0">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <div className="min-w-0">
+                    <span className="font-mono text-sm font-semibold text-btt-navy">
+                      {q.vehicle_registration}
+                    </span>
+                    <span className="text-slate-500 text-xs ml-2">
+                      {q.owner_name || "—"}
+                      {q.owner_mobile ? ` · ${q.owner_mobile}` : ""}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-slate-500 whitespace-nowrap">{formatIst(q.created_at)}</span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Report #{q.batch_id}
+                  {q.site_name ? ` · ${q.site_name}` : ""}
+                  {q.total_paid_rs != null ? ` · Net ₹${q.total_paid_rs}` : ""}
+                </p>
+                <p className="mt-1.5 text-sm text-slate-800 whitespace-pre-wrap">{q.message}</p>
+                <div className="mt-2 flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-btt-navy hover:underline"
+                    onClick={async () => {
+                      setStatusFilter("all");
+                      const data = await loadLines(q.batch_id, "all");
+                      const line = (data || []).find((l) => l.id === q.line_id);
+                      if (line) setViewLine(line);
+                    }}
+                  >
+                    Open payment line
+                  </button>
+                  {q.public_token && (
+                    <a
+                      className="text-xs font-semibold text-btt-accent hover:underline"
+                      href={`${origin}/pay/${q.public_token}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open preview link
+                    </a>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
       <div className="grid lg:grid-cols-2 gap-6">
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
           <h2 className="font-semibold text-btt-navy mb-3">Payment reports</h2>
@@ -539,6 +664,13 @@ export default function AdminPayments() {
                         <span className={`inline-flex rounded-full border px-2 py-0.5 ${badge.className}`}>
                           {badge.text}
                         </span>
+                        {Number(l.query_count) > 0 && (
+                          <div className="mt-1">
+                            <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-900">
+                              {l.query_count} {Number(l.query_count) === 1 ? "query" : "queries"}
+                            </span>
+                          </div>
+                        )}
                         {l.whatsapp_error && (
                           <div className="mt-1 text-[10px] text-red-700 max-w-[9rem] truncate">
                             {l.whatsapp_error}
@@ -606,6 +738,21 @@ export default function AdminPayments() {
                 }}
                 viewedNote="Payment advice viewed and recorded."
               />
+              {ownerQueries.filter((q) => q.line_id === viewLine.id).length > 0 && (
+                <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                  <p className="text-xs font-bold text-amber-950 mb-2">Owner queries</p>
+                  <ul className="space-y-2">
+                    {ownerQueries
+                      .filter((q) => q.line_id === viewLine.id)
+                      .map((q) => (
+                        <li key={q.id}>
+                          <p className="text-[11px] text-amber-900/80">{formatIst(q.created_at)}</p>
+                          <p className="text-sm text-slate-800 whitespace-pre-wrap">{q.message}</p>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              )}
               <a
                 className="mt-3 block text-center text-xs font-semibold text-btt-navy hover:underline break-all"
                 href={`${origin}/pay/${viewLine.public_token}`}

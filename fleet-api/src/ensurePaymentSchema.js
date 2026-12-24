@@ -77,6 +77,16 @@ export async function ensurePaymentSchema() {
   }
 
   await pool.execute(`
+    CREATE TABLE IF NOT EXISTS payment_line_queries (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      line_id BIGINT UNSIGNED NOT NULL,
+      message TEXT NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      KEY ix_plq_line (line_id),
+      CONSTRAINT fk_plq_line FOREIGN KEY (line_id) REFERENCES payment_lines (id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+  await pool.execute(`
     CREATE TABLE IF NOT EXISTS payment_sites (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       name VARCHAR(255) NOT NULL,

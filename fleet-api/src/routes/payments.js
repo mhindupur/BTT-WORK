@@ -339,7 +339,8 @@ admin.get(
     const rows = await query(
       `SELECT id, batch_id, sheet_name, vehicle_registration, owner_name, owner_mobile, trip_count,
               fuel_advance_rs, other_deductions_rs, total_paid_rs, public_token, owner_viewed_at,
-              whatsapp_sent_at, whatsapp_status, whatsapp_error, remarks, is_hold, line_details
+              whatsapp_sent_at, whatsapp_status, whatsapp_error, remarks, is_hold, line_details,
+              (SELECT COUNT(*) FROM payment_line_queries q WHERE q.line_id = payment_lines.id) AS query_count
        FROM payment_lines WHERE ${where} ORDER BY sheet_name, id`,
       params
     );
@@ -347,9 +348,39 @@ admin.get(
       rows.map((r) => ({
         ...r,
         is_hold: !!r.is_hold,
+        query_count: Number(r.query_count || 0),
         line_details: parseLineDetails(r.line_details),
       }))
     );
+  })
+);
+
+admin.get(
+  "/queries",
+  asyncHandler(async (req, res) => {
+    const batchId = req.query.batch_id ? Number(req.query.batch_id) : null;
+    const params = [];
+    let where = "1=1";
+    if (batchId) {
+      where += " AND pl.batch_id = ?";
+      params.push(batchId);
+    }
+    const rows = await query(
+      `SELECT q.id, q.line_id, q.message, q.created_at,
+              pl.batch_id, pl.vehicle_registration, pl.owner_name, pl.owner_mobile,
+              pl.public_token, pl.total_paid_rs, pl.sheet_name,
+              COALESCE(ps.name, c.name) AS site_name
+       FROM payment_line_queries q
+       JOIN payment_lines pl ON pl.id = q.line_id
+       JOIN payment_batches b ON b.id = pl.batch_id
+       LEFT JOIN payment_sites ps ON ps.id = b.payment_site_id
+       LEFT JOIN clients c ON c.id = b.client_id
+       WHERE ${where}
+       ORDER BY q.id DESC
+       LIMIT 300`,
+      params
+    );
+    res.json(rows);
   })
 );
 
@@ -439,13 +470,15 @@ admin.patch(
     const updated = await queryOne(
       `SELECT id, batch_id, sheet_name, vehicle_registration, owner_name, owner_mobile, trip_count,
               fuel_advance_rs, other_deductions_rs, total_paid_rs, public_token, owner_viewed_at,
-              whatsapp_sent_at, whatsapp_status, whatsapp_error, remarks, is_hold, line_details
+              whatsapp_sent_at, whatsapp_status, whatsapp_error, remarks, is_hold, line_details,
+              (SELECT COUNT(*) FROM payment_line_queries q WHERE q.line_id = payment_lines.id) AS query_count
        FROM payment_lines WHERE id = ?`,
       [id]
     );
     res.json({
       ...updated,
       is_hold: !!updated.is_hold,
+      query_count: Number(updated.query_count || 0),
       line_details: parseLineDetails(updated.line_details),
     });
   })
