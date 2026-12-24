@@ -248,7 +248,7 @@ function AdminShell() {
         </div>
       </aside>
       <main className="flex-1 min-h-0 min-w-0 overflow-auto bg-btt-soft">
-        <div className="sticky top-0 z-30 flex justify-end items-center px-4 sm:px-6 py-2 min-h-[3.25rem] bg-btt-soft/95 backdrop-blur-sm">
+        <div className="sticky top-0 z-30 flex justify-end items-center px-4 sm:px-6 py-2 min-h-[3.25rem] bg-[#f4f8fb] border-b border-slate-200">
           <BttCornerLogo />
         </div>
         <div className="px-4 sm:px-6 pb-6">

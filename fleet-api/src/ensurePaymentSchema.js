@@ -65,6 +65,16 @@ export async function ensurePaymentSchema() {
     await pool.execute("ALTER TABLE payment_lines ADD KEY ix_pay_line_wa_status (whatsapp_status)");
   }
 
+  if (!(await columnExists("payment_batches", "client_id"))) {
+    await pool.execute(
+      "ALTER TABLE payment_batches ADD COLUMN client_id BIGINT UNSIGNED NULL AFTER uploaded_by"
+    );
+    console.log("[schema] payment_batches.+client_id");
+  }
+  if (!(await indexExists("payment_batches", "ix_pay_batch_client"))) {
+    await pool.execute("ALTER TABLE payment_batches ADD KEY ix_pay_batch_client (client_id)");
+  }
+
   // Backfill older rows that already sent WhatsApp
   await pool.execute(
     `UPDATE payment_lines SET whatsapp_status = 'sent'

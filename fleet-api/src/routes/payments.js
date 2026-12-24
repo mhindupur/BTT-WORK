@@ -121,6 +121,18 @@ admin.post(
   asyncHandler(async (req, res) => {
     if (!req.file) return res.status(400).json({ error: "file required" });
 
+    const clientId = Number(req.body?.client_id);
+    if (!clientId || Number.isNaN(clientId)) {
+      return res.status(400).json({ error: "Select a company before uploading the payment Excel." });
+    }
+    const client = await queryOne("SELECT id, name, site_code, is_active FROM clients WHERE id = ?", [
+      clientId,
+    ]);
+    if (!client) return res.status(400).json({ error: "Selected company was not found." });
+    if (client.is_active === 0 || client.is_active === false) {
+      return res.status(400).json({ error: "Selected company is inactive." });
+    }
+
     const parsed = parseBillingWorkbook(req.file.buffer);
     if (!parsed.lines.length) {
       return res.status(400).json({
@@ -139,8 +151,8 @@ admin.post(
     try {
       await conn.beginTransaction();
       const [bres] = await conn.execute(
-        "INSERT INTO payment_batches (uploaded_by, period_label, original_filename) VALUES (?,?,?)",
-        [req.user.id, period_label, req.file.originalname]
+        "INSERT INTO payment_batches (uploaded_by, client_id, period_label, original_filename) VALUES (?,?,?,?)",
+        [req.user.id, clientId, period_label, req.file.originalname]
       );
       batchId = bres.insertId;
 
@@ -225,6 +237,9 @@ admin.post(
 
     res.status(201).json({
       batch_id: batchId,
+      client_id: clientId,
+      client_name: client.name,
+      client_site_code: client.site_code,
       lines: inserted.length,
       sheet_count: parsed.sheet_count,
       period_label,
@@ -244,12 +259,16 @@ admin.get(
   asyncHandler(async (_req, res) => {
     const rows = await query(
       `SELECT b.*, u.full_name AS uploaded_by_name,
+        c.name AS client_name, c.site_code AS client_site_code,
         (SELECT COUNT(*) FROM payment_lines pl WHERE pl.batch_id = b.id) AS line_count,
         (SELECT COUNT(*) FROM payment_lines pl WHERE pl.batch_id = b.id AND pl.whatsapp_status = 'sent') AS sent_count,
         (SELECT COUNT(*) FROM payment_lines pl WHERE pl.batch_id = b.id AND pl.is_hold = 1) AS hold_count,
         (SELECT COUNT(*) FROM payment_lines pl WHERE pl.batch_id = b.id AND pl.whatsapp_status = 'failed') AS failed_count,
         (SELECT COUNT(*) FROM payment_lines pl WHERE pl.batch_id = b.id AND pl.whatsapp_status = 'skipped_no_mobile') AS no_mobile_count
-       FROM payment_batches b JOIN users u ON u.id = b.uploaded_by ORDER BY b.id DESC`
+       FROM payment_batches b
+       JOIN users u ON u.id = b.uploaded_by
+       LEFT JOIN clients c ON c.id = b.client_id
+       ORDER BY b.id DESC`
     );
     res.json(rows);
   })

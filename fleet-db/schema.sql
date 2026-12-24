@@ -353,11 +353,14 @@ CREATE TABLE fuel_recon_lines (
 CREATE TABLE payment_batches (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   uploaded_by BIGINT UNSIGNED NOT NULL,
+  client_id BIGINT UNSIGNED NULL,
   period_label VARCHAR(128) NULL,
   original_filename VARCHAR(512) NOT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY ix_pay_batch_user (uploaded_by),
-  CONSTRAINT fk_pay_batch_user FOREIGN KEY (uploaded_by) REFERENCES users (id) ON DELETE RESTRICT
+  KEY ix_pay_batch_client (client_id),
+  CONSTRAINT fk_pay_batch_user FOREIGN KEY (uploaded_by) REFERENCES users (id) ON DELETE RESTRICT,
+  CONSTRAINT fk_pay_batch_client FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE payment_lines (

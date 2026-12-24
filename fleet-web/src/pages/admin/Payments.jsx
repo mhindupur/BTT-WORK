@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import api from "../../api";
 import { downloadExcel, excelStamp } from "../../utils/exportExcel";
 import PaymentAdviceCard from "../../components/PaymentAdviceCard";
+import SearchableSelect from "../../components/SearchableSelect";
+import { clientLabel } from "../../utils/vehicleReg";
 
 const STATUS_FILTERS = [
   { id: "all", label: "All" },
@@ -50,6 +52,20 @@ export default function AdminPayments() {
   const [busy, setBusy] = useState(false);
   const [selectedFile, setSelectedFile] = useState(null);
   const [viewLine, setViewLine] = useState(null);
+  const [clients, setClients] = useState([]);
+  const [clientId, setClientId] = useState("");
+
+  const companyOptions = useMemo(
+    () =>
+      clients
+        .filter((c) => !(c.is_active === 0 || c.is_active === false))
+        .map((c) => ({
+          value: String(c.id),
+          label: clientLabel(c),
+          searchText: `${c.name || ""} ${c.site_code || ""}`,
+        })),
+    [clients]
+  );
 
   async function loadBatches() {
     const { data } = await api.get("/admin/payments/batches");
@@ -58,6 +74,10 @@ export default function AdminPayments() {
 
   useEffect(() => {
     loadBatches().catch(console.error);
+    api
+      .get("/clients")
+      .then((r) => setClients(r.data || []))
+      .catch(() => setClients([]));
     api
       .get("/admin/payments/whatsapp-config")
       .then((r) => setWaConfig(r.data))
@@ -80,6 +100,10 @@ export default function AdminPayments() {
   }
 
   async function runPaymentReport() {
+    if (!clientId) {
+      setErr("Select a company from the dropdown before uploading.");
+      return;
+    }
     if (!selectedFile) {
       setErr("Choose a Billing Format file first.");
       return;
@@ -89,11 +113,13 @@ export default function AdminPayments() {
     setErr("");
     const fd = new FormData();
     fd.append("file", selectedFile);
+    fd.append("client_id", String(clientId));
     if (periodLabel.trim()) fd.append("period_label", periodLabel.trim());
     try {
       const { data } = await api.post("/admin/payments/uploads", fd);
       const parts = [
         `Batch ${data.batch_id}`,
+        data.client_name ? `${data.client_name}${data.client_site_code ? ` (${data.client_site_code})` : ""}` : null,
         `${data.lines || 0} lines across ${data.sheet_count || "?"} sheets`,
         `WhatsApp: ${data.whatsapp_provider || "stub"}`,
         `Sent ${data.whatsapp_sent ?? 0}`,
@@ -101,7 +127,7 @@ export default function AdminPayments() {
         `Failed ${data.whatsapp_failed ?? 0}`,
         `No mobile ${data.whatsapp_no_mobile ?? 0}`,
       ];
-      setMsg(parts.join(" · ") + ".");
+      setMsg(parts.filter(Boolean).join(" · ") + ".");
       if (data.whatsapp_errors?.length) {
         setErr(data.whatsapp_errors.map((x) => `${x.vehicle || x.mobile}: ${x.error}`).join(" · "));
       } else {
@@ -216,7 +242,8 @@ export default function AdminPayments() {
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-btt-navy">Payments</h1>
         <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-          Upload the client <strong>Billing Format</strong> workbook (all site sheets). Rows with{" "}
+          Select the <strong>company</strong>, then upload that company’s{" "}
+          <strong>Billing Format</strong> workbook (all site sheets). Rows with{" "}
           <strong>HOLD</strong> in Remarks skip WhatsApp. Everyone else with a{" "}
           <strong>Mobile No.</strong> gets a NUCLICK pay link. After upload, review Delivered vs On Hold,
           edit held lines, then send WhatsApp.
@@ -261,6 +288,24 @@ export default function AdminPayments() {
       )}
 
       <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-1">
+            Company <span className="text-red-600">*</span>
+          </label>
+          <SearchableSelect
+            options={companyOptions}
+            value={clientId}
+            onChange={setClientId}
+            placeholder="Select company"
+            searchPlaceholder="Search company name or site code…"
+            required
+            emptyLabel="No company matches your search"
+          />
+          <p className="mt-1 text-xs text-slate-500">
+            Search and select the company first, then upload that company’s payment Excel.
+          </p>
+        </div>
+
         <div className="flex flex-col sm:flex-row sm:items-end gap-3">
           <div className="flex-1">
             <label className="block text-sm font-medium text-slate-700">
@@ -291,11 +336,12 @@ export default function AdminPayments() {
               type="file"
               accept=".xlsx,.xls"
               onChange={onFile}
-              className="block w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-btt-navy file:text-white file:text-sm"
+              disabled={!clientId}
+              className="block w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-btt-navy file:text-white file:text-sm disabled:opacity-50"
             />
             <button
               type="button"
-              disabled={!selectedFile || busy}
+              disabled={!clientId || !selectedFile || busy}
               onClick={runPaymentReport}
               className="shrink-0 rounded-lg bg-btt-accent text-white px-4 py-2.5 text-sm font-semibold disabled:opacity-40 min-h-[44px]"
             >
@@ -349,6 +395,9 @@ export default function AdminPayments() {
                   #{b.id}
                 </button>
                 <span className="text-slate-600">
+                  {b.client_name
+                    ? `${b.client_name}${b.client_site_code ? ` (${b.client_site_code})` : ""} · `
+                    : ""}
                   {b.period_label || b.original_filename} — {b.line_count} lines
                 </span>
                 <span className="text-[11px] text-slate-500">
