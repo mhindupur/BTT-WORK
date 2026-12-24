@@ -319,6 +319,7 @@ export default function AdminPayments() {
           <p className="mt-1 text-xs text-slate-500">
             Search and select the site first, then upload that site’s payment Excel.
           </p>
+          {/* Add site — hidden for now; confusing next to the site dropdown.
           <form onSubmit={addSite} className="mt-2 flex flex-col sm:flex-row gap-2">
             <input
               className="flex-1 border rounded-lg px-3 py-2 text-sm"
@@ -333,9 +334,11 @@ export default function AdminPayments() {
               Add site
             </button>
           </form>
+          */}
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          {/* Period label — hidden for now; sheet title already carries the period.
           <div className="flex-1">
             <label className="block text-sm font-medium text-slate-700">
               Period label (optional — sheets also carry their own titles)
@@ -347,6 +350,7 @@ export default function AdminPayments() {
               onChange={(e) => setPeriodLabel(e.target.value)}
             />
           </div>
+          */}
           <a
             href="/samples/billing-format.xlsx"
             download
