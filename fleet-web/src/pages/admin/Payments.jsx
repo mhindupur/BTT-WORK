@@ -70,6 +70,7 @@ export default function AdminPayments() {
   const [newSiteName, setNewSiteName] = useState("");
   const [ownerQueries, setOwnerQueries] = useState([]);
   const [queryScope, setQueryScope] = useState("all");
+  const [mailTestMsg, setMailTestMsg] = useState("");
 
   const companyOptions = useMemo(
     () =>
@@ -181,7 +182,9 @@ export default function AdminPayments() {
           );
         } else if (!data.amount_mismatch_email?.ok) {
           notices.push(
-            `${data.amount_mismatch_count} vehicle(s) held for amount mismatch, but the accounts email could not be sent.`
+            data.amount_mismatch_email?.error === "smtp_not_configured"
+              ? `${data.amount_mismatch_count} vehicle(s) held for amount mismatch, but email was not sent because SMTP is not configured.`
+              : `${data.amount_mismatch_count} vehicle(s) held for amount mismatch, but the accounts email could not be sent.`
           );
         } else {
           notices.push(
@@ -347,6 +350,51 @@ export default function AdminPayments() {
               </p>
               <p className="font-mono text-xs break-all">{waConfig.payment_link_example}</p>
             </div>
+          )}
+        </div>
+      )}
+
+      {waConfig && (
+        <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="font-semibold text-btt-navy">Accounts email</span>
+              <span className="text-slate-600">
+                {" "}
+                — inbox {waConfig.accounts_email_configured ? "set" : "missing"}, SMTP{" "}
+                {waConfig.smtp_configured ? "ready" : "not configured"}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              className="text-btt-accent text-sm font-medium hover:underline disabled:opacity-40"
+              onClick={async () => {
+                setMailTestMsg("");
+                setErr("");
+                try {
+                  const { data } = await api.post("/admin/payments/test-accounts-email");
+                  setMailTestMsg(`Test email sent to the accounts inbox.`);
+                  setMsg("");
+                } catch (ex) {
+                  setErr(ex.response?.data?.error || ex.message);
+                }
+              }}
+            >
+              Send test email
+            </button>
+          </div>
+          {(!waConfig.accounts_email_configured || !waConfig.smtp_configured) && (
+            <p className="mt-2 text-xs text-orange-900 bg-orange-50 border border-orange-200 rounded-lg px-3 py-2">
+              Payment mismatch alerts and owner queries need both{" "}
+              <code>ACCOUNTS_TEAM_EMAIL</code> and SMTP settings in <code>fleet-api/.env</code>.
+              After changing <code>.env</code>, restart the API.
+            </p>
+          )}
+          {mailTestMsg && (
+            <p className="mt-2 text-xs text-green-800 bg-green-50 border border-green-200 rounded-lg px-3 py-2">
+              {mailTestMsg}
+            </p>
           )}
         </div>
       )}

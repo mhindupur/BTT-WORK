@@ -8,8 +8,10 @@ import { sendPaymentLinkWhatsApp } from "../services/whatsapp.js";
 import { getPaymentLinkBase } from "../config/publicUrls.js";
 import { accountsTeamEmail } from "../config/accountsTeam.js";
 import {
+  mailStatus,
   sendAccountsAmountMismatchEmail,
   sendAccountsOwnerQueryEmail,
+  sendMail,
 } from "../services/mail.js";
 
 const upload = multer({ storage: multer.memoryStorage() });
@@ -127,10 +129,24 @@ admin.get("/whatsapp-config", (_req, res) => {
     payment_link_base: paymentLinkBase,
     payment_link_example: `${paymentLinkBase}/pay/00000000-0000-0000-0000-000000000000`,
     accounts_email_configured: !!accountsTeamEmail(),
+    smtp_configured: mailStatus().configured,
     interakt,
     meta,
   });
 });
+
+function accountsDeliveryResult(sent) {
+  if (!sent) return { ok: false, skipped: false, channel: null, error: "send_failed" };
+  if (sent.channel === "stub") {
+    return { ok: false, skipped: false, channel: "stub", error: "smtp_not_configured" };
+  }
+  return {
+    ok: !!sent.ok,
+    skipped: false,
+    channel: sent.channel || null,
+    error: sent.error || null,
+  };
+}
 
 admin.post(
   "/uploads",
@@ -295,12 +311,10 @@ admin.post(
           filename: req.file.originalname,
           mismatches,
         });
-        amount_mismatch_email = {
-          ok: !!sent.ok,
-          skipped: false,
-          channel: sent.channel || null,
-          error: sent.error || null,
-        };
+        amount_mismatch_email = accountsDeliveryResult(sent);
+        if (!amount_mismatch_email.ok) {
+          console.error("[accounts] amount mismatch email not delivered", amount_mismatch_email.error);
+        }
       }
     }
 
@@ -322,6 +336,31 @@ admin.post(
       whatsapp_errors,
       whatsapp_stub_sent: whatsapp_sent,
     });
+  })
+);
+
+admin.post(
+  "/test-accounts-email",
+  asyncHandler(async (_req, res) => {
+    const to = accountsTeamEmail();
+    if (!to) {
+      return res.status(400).json({ error: "ACCOUNTS_TEAM_EMAIL is not set in fleet-api/.env" });
+    }
+    if (!mailStatus().configured) {
+      return res.status(400).json({
+        error: "SMTP is not configured. Set SMTP_HOST, SMTP_FROM, SMTP_USER and SMTP_PASS in fleet-api/.env, then restart the API.",
+      });
+    }
+    const sent = await sendMail({
+      to,
+      subject: "NUCLICK accounts email test",
+      text: "This is a test email from NUCLICK. Accounts alerts for payment mismatches and owner queries will use this inbox.\n",
+    });
+    const result = accountsDeliveryResult(sent);
+    if (!result.ok) {
+      return res.status(502).json({ error: result.error || "Test email failed", result });
+    }
+    res.json({ ok: true, to, channel: result.channel });
   })
 );
 
@@ -652,13 +691,8 @@ publicR.post(
         message: text,
         payUrl: `${getPaymentLinkBase()}/pay/${line.public_token}`,
       });
-      email = {
-        ok: !!sent.ok,
-        skipped: false,
-        channel: sent.channel || null,
-        error: sent.error || null,
-      };
-      if (!sent.ok) console.error("[accounts] query email failed", sent.error);
+      email = accountsDeliveryResult(sent);
+      if (!email.ok) console.error("[accounts] query email not delivered", email.error);
     } else {
       console.warn("[accounts] owner query saved, but ACCOUNTS_TEAM_EMAIL is not set");
     }
