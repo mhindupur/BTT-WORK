@@ -1,16 +1,9 @@
 /**
  * Accounts team inbox for payment amount mismatches and owner queries.
- *
- * Paste the accounts email between the quotes below when you have it.
- * Example: const ACCOUNTS_TEAM_EMAIL_IN_CODE = "accounts@example.com";
- *
- * ACCOUNTS_TEAM_EMAIL in fleet-api/.env overrides this value when set.
+ * Set ACCOUNTS_TEAM_EMAIL in fleet-api/.env so the address can change
+ * without a code edit. Restart the API after changing it.
  */
-const ACCOUNTS_TEAM_EMAIL_IN_CODE = "";
-
 export function accountsTeamEmail() {
-  const fromEnv = String(process.env.ACCOUNTS_TEAM_EMAIL || "").trim();
-  const fromCode = String(ACCOUNTS_TEAM_EMAIL_IN_CODE || "").trim();
-  const email = fromEnv || fromCode;
+  const email = String(process.env.ACCOUNTS_TEAM_EMAIL || "").trim();
   return email.includes("@") ? email : "";
 }
