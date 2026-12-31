@@ -6,6 +6,11 @@ import { requireAuth, requireAdmin } from "../middleware/auth.js";
 import { parseBillingWorkbook } from "../services/excel.js";
 import { sendPaymentLinkWhatsApp } from "../services/whatsapp.js";
 import { getPaymentLinkBase } from "../config/publicUrls.js";
+import { accountsTeamEmail } from "../config/accountsTeam.js";
+import {
+  sendAccountsAmountMismatchEmail,
+  sendAccountsOwnerQueryEmail,
+} from "../services/mail.js";
 
 const upload = multer({ storage: multer.memoryStorage() });
 
@@ -36,13 +41,17 @@ function isHoldRemarks(remarks) {
 
 function publicPayload(line, batchPeriod) {
   const parsed = parseLineDetails(line.line_details);
-  const details = Array.isArray(parsed)
+  let details = Array.isArray(parsed)
     ? parsed.filter((d) => {
         if (!d || d.value == null || d.value === "") return false;
         if (typeof d.value === "number" && d.value === 0) return false;
         return true;
       })
     : parsed;
+  if (details && typeof details === "object" && !Array.isArray(details) && details.amount_check) {
+    const { amount_check, ...publicDetails } = details;
+    details = publicDetails;
+  }
   return {
     vehicle_registration: line.vehicle_registration,
     owner_name: line.owner_name,
@@ -117,6 +126,7 @@ admin.get("/whatsapp-config", (_req, res) => {
       .replace(/\/$/, ""),
     payment_link_base: paymentLinkBase,
     payment_link_example: `${paymentLinkBase}/pay/00000000-0000-0000-0000-000000000000`,
+    accounts_email_configured: !!accountsTeamEmail(),
     interakt,
     meta,
   });
@@ -257,6 +267,43 @@ admin.post(
       }
     }
 
+    const mismatches = parsed.lines
+      .filter((m) => m.line_details?.amount_check && m.line_details.amount_check.matched === false)
+      .map((m) => ({
+        vehicle_registration: m.vehicle_registration,
+        amount_check: m.line_details.amount_check,
+      }));
+    const accountsEmail = accountsTeamEmail();
+    let amount_mismatch_email = { ok: false, skipped: true, error: null };
+    if (mismatches.length) {
+      if (!accountsEmail) {
+        amount_mismatch_email = {
+          ok: false,
+          skipped: true,
+          error: "accounts_email_not_set",
+        };
+        console.warn(
+          "[accounts] amount mismatch hold, but ACCOUNTS_TEAM_EMAIL is not set",
+          mismatches.map((m) => m.vehicle_registration).join(", ")
+        );
+      } else {
+        const sent = await sendAccountsAmountMismatchEmail({
+          to: accountsEmail,
+          siteName: site.name,
+          batchId,
+          periodLabel: period_label,
+          filename: req.file.originalname,
+          mismatches,
+        });
+        amount_mismatch_email = {
+          ok: !!sent.ok,
+          skipped: false,
+          channel: sent.channel || null,
+          error: sent.error || null,
+        };
+      }
+    }
+
     res.status(201).json({
       batch_id: batchId,
       payment_site_id: siteId,
@@ -267,6 +314,9 @@ admin.post(
       whatsapp_provider: provider,
       whatsapp_sent,
       whatsapp_failed,
+      amount_mismatch_count: mismatches.length,
+      accounts_email_configured: !!accountsEmail,
+      amount_mismatch_email,
       whatsapp_held,
       whatsapp_no_mobile,
       whatsapp_errors,
@@ -571,11 +621,48 @@ publicR.post(
   asyncHandler(async (req, res) => {
     const { message } = req.body || {};
     if (!message) return res.status(400).json({ error: "message required" });
-    const line = await queryOne("SELECT id FROM payment_lines WHERE public_token = ?", [req.params.token]);
+    const line = await queryOne(
+      `SELECT pl.id, pl.batch_id, pl.vehicle_registration, pl.owner_name, pl.owner_mobile,
+              pl.public_token, pl.sheet_name, b.period_label,
+              COALESCE(ps.name, c.name, pl.sheet_name) AS site_name
+       FROM payment_lines pl
+       JOIN payment_batches b ON b.id = pl.batch_id
+       LEFT JOIN payment_sites ps ON ps.id = b.payment_site_id
+       LEFT JOIN clients c ON c.id = b.client_id
+       WHERE pl.public_token = ?`,
+      [req.params.token]
+    );
     if (!line) return res.status(404).json({ error: "Not found" });
-    await execute("INSERT INTO payment_line_queries (line_id, message) VALUES (?,?)", [line.id, message]);
-    console.log("[Accounts team] payment query", line.id, message);
-    res.json({ ok: true });
+    const text = String(message).trim();
+    if (!text) return res.status(400).json({ error: "message required" });
+    await execute("INSERT INTO payment_line_queries (line_id, message) VALUES (?,?)", [line.id, text]);
+    console.log("[Accounts team] payment query", line.id, text);
+
+    const accountsEmail = accountsTeamEmail();
+    let email = { ok: false, skipped: true, error: "accounts_email_not_set" };
+    if (accountsEmail) {
+      const sent = await sendAccountsOwnerQueryEmail({
+        to: accountsEmail,
+        vehicle: line.vehicle_registration,
+        ownerName: line.owner_name,
+        ownerMobile: line.owner_mobile,
+        siteName: line.site_name,
+        batchId: line.batch_id,
+        periodLabel: line.period_label,
+        message: text,
+        payUrl: `${getPaymentLinkBase()}/pay/${line.public_token}`,
+      });
+      email = {
+        ok: !!sent.ok,
+        skipped: false,
+        channel: sent.channel || null,
+        error: sent.error || null,
+      };
+      if (!sent.ok) console.error("[accounts] query email failed", sent.error);
+    } else {
+      console.warn("[accounts] owner query saved, but ACCOUNTS_TEAM_EMAIL is not set");
+    }
+    res.json({ ok: true, email_sent: !!email.ok });
   })
 );
 

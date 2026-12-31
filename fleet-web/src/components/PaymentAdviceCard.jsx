@@ -161,7 +161,7 @@ function HsbcAdviceCard({ data, advice, viewedNote, children }) {
           </div>
         </div>
         <div className="px-[18px] pt-4 pb-[18px]">
-          {advice.trips?.length ? (
+          {advice.trips?.length || Number(advice.toll) || Number(advice.adhoc) ? (
             <>
               <Title>Trip details</Title>
               <div className="rounded-xl border border-[#cfe3f3] bg-[#E7F2FA] overflow-hidden">
@@ -182,6 +182,22 @@ function HsbcAdviceCard({ data, advice, viewedNote, children }) {
                     <span className="text-right font-bold">{money(t.amount)}</span>
                   </div>
                 ))}
+                {Number(advice.toll) ? (
+                  <div className="grid grid-cols-[1.4fr_0.6fr_0.7fr_0.9fr] gap-1 px-3 py-2 text-sm border-t border-black/5">
+                    <span className="font-semibold text-slate-700">Toll</span>
+                    <span className="text-right font-bold">—</span>
+                    <span className="text-right">—</span>
+                    <span className="text-right font-bold">{money(advice.toll)}</span>
+                  </div>
+                ) : null}
+                {Number(advice.adhoc) ? (
+                  <div className="grid grid-cols-[1.4fr_0.6fr_0.7fr_0.9fr] gap-1 px-3 py-2 text-sm border-t border-black/5">
+                    <span className="font-semibold text-slate-700">Adhoc</span>
+                    <span className="text-right font-bold">—</span>
+                    <span className="text-right">—</span>
+                    <span className="text-right font-bold">{money(advice.adhoc)}</span>
+                  </div>
+                ) : null}
               </div>
               <div className="mt-2 flex justify-between rounded-xl border border-[#cfe3f3] bg-[#E7F2FA] px-3 py-2.5 text-sm font-extrabold">
                 <span>Amount</span>

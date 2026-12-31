@@ -165,13 +165,31 @@ export default function AdminPayments() {
         `Hold ${data.whatsapp_held ?? 0}`,
         `Failed ${data.whatsapp_failed ?? 0}`,
         `No mobile ${data.whatsapp_no_mobile ?? 0}`,
+        data.amount_mismatch_count
+          ? `Amount mismatch hold ${data.amount_mismatch_count}`
+          : null,
       ];
       setMsg(parts.filter(Boolean).join(" · ") + ".");
+      const notices = [];
       if (data.whatsapp_errors?.length) {
-        setErr(data.whatsapp_errors.map((x) => `${x.vehicle || x.mobile}: ${x.error}`).join(" · "));
-      } else {
-        setErr("");
+        notices.push(data.whatsapp_errors.map((x) => `${x.vehicle || x.mobile}: ${x.error}`).join(" · "));
       }
+      if (data.amount_mismatch_count) {
+        if (!data.accounts_email_configured) {
+          notices.push(
+            `${data.amount_mismatch_count} vehicle(s) held because calculated amount does not match Excel AMOUNT. Accounts email is not set yet, so no email was sent.`
+          );
+        } else if (!data.amount_mismatch_email?.ok) {
+          notices.push(
+            `${data.amount_mismatch_count} vehicle(s) held for amount mismatch, but the accounts email could not be sent.`
+          );
+        } else {
+          notices.push(
+            `${data.amount_mismatch_count} vehicle(s) held for amount mismatch. Accounts team was emailed.`
+          );
+        }
+      }
+      setErr(notices.join(" "));
       await loadBatches();
       if (data.batch_id) {
         setStatusFilter("all");
@@ -288,10 +306,11 @@ export default function AdminPayments() {
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-btt-navy">Payments</h1>
         <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-          Select the <strong>site</strong>, then upload that site’s billing workbook. Rows with{" "}
-          <strong>HOLD</strong> in Remarks skip WhatsApp. Everyone else with a{" "}
-          <strong>Mobile No.</strong> gets a NUCLICK pay link. After upload, review Delivered vs On Hold,
-          edit held lines, then send WhatsApp.
+          Select the <strong>site</strong>, then upload that site’s billing workbook. The system
+          calculates trip rate × trips, adds Toll and Adhoc, and compares that total with Excel{" "}
+          <strong>AMOUNT</strong>. A mismatch holds that vehicle and skips WhatsApp. Rows with{" "}
+          <strong>HOLD</strong> in Remarks also skip WhatsApp. Everyone else with a{" "}
+          <strong>Mobile No.</strong> gets a NUCLICK pay link.
         </p>
         {waConfig?.payment_link_example && (
           <p className="text-xs text-slate-500 mt-2 font-mono break-all">
@@ -423,6 +442,10 @@ export default function AdminPayments() {
             <li>
               Required per row: <strong>Vehicle No.</strong> (or Veh Reg No). WhatsApp uses{" "}
               <strong>Mobile No.</strong>
+            </li>
+            <li>
+              Calculated amount = trip totals + Toll + Adhoc. If this does not match Excel{" "}
+              <strong>AMOUNT</strong>, the line is held and WhatsApp is skipped.
             </li>
             <li>
               If <strong>Remarks</strong> contains HOLD → line stored as On Hold, WhatsApp skipped.
@@ -669,6 +692,11 @@ export default function AdminPayments() {
                             <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-900">
                               {l.query_count} {Number(l.query_count) === 1 ? "query" : "queries"}
                             </span>
+                          </div>
+                        )}
+                        {l.is_hold && l.remarks && (
+                          <div className="mt-1 text-[10px] text-orange-900 max-w-[11rem]">
+                            {l.remarks}
                           </div>
                         )}
                         {l.whatsapp_error && (

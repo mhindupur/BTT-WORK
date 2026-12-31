@@ -133,6 +133,111 @@ export async function sendAccountManagerCredentialsEmail({
   return sendMail({ to, subject, text, html });
 }
 
+function moneyInr(n) {
+  if (n == null || n === "") return "—";
+  const v = Number(n);
+  if (!Number.isFinite(v)) return String(n);
+  return `₹${v.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+}
+
+export async function sendAccountsAmountMismatchEmail({
+  to,
+  siteName,
+  batchId,
+  periodLabel,
+  filename,
+  mismatches,
+}) {
+  const list = Array.isArray(mismatches) ? mismatches : [];
+  const subject = `NUCLICK payment hold — amount mismatch (${list.length}) — ${siteName || "site"}`;
+  const textLines = list.map((m) => {
+    const check = m.amount_check || {};
+    return (
+      `${m.vehicle_registration}: calculated ${moneyInr(check.calculated_amount)} ` +
+      `(trips ${moneyInr(check.trip_sum)} + toll ${moneyInr(check.toll)} + adhoc ${moneyInr(check.adhoc)}) ` +
+      `vs Excel AMOUNT ${moneyInr(check.sheet_amount)} · difference ${moneyInr(check.difference)}`
+    );
+  });
+  const text =
+    `Accounts team,\n\n` +
+    `${list.length} vehicle payment line(s) were held because the calculated amount does not match Excel column AMOUNT.\n\n` +
+    `Site: ${siteName || "—"}\n` +
+    `Report: #${batchId || "—"}\n` +
+    `Period: ${periodLabel || "—"}\n` +
+    `File: ${filename || "—"}\n\n` +
+    textLines.join("\n") +
+    `\n\nWhatsApp was not sent for these held lines. Review them in Admin → Payments → On Hold.\n\n— NUCLICK by BTT\n`;
+  const html = renderBrandedEmail({
+    preheader: `${list.length} payment line(s) held for amount mismatch`,
+    title: "Payment amount mismatch",
+    greeting: "Accounts team,",
+    intro: `${list.length} vehicle payment line(s) were held because the calculated trip amount does not match Excel column AMOUNT. WhatsApp was not sent for these lines.`,
+    rows: [
+      { label: "Site", value: siteName || "—" },
+      { label: "Report", value: batchId ? `#${batchId}` : "—" },
+      { label: "Period", value: periodLabel || "—" },
+      { label: "File", value: filename || "—" },
+    ],
+    table: {
+      headers: ["Vehicle", "Calculated", "Excel AMOUNT", "Difference"],
+      rows: list.map((m) => {
+        const check = m.amount_check || {};
+        return [
+          m.vehicle_registration || "—",
+          moneyInr(check.calculated_amount),
+          moneyInr(check.sheet_amount),
+          moneyInr(check.difference),
+        ];
+      }),
+    },
+    note: "Review held lines in Admin → Payments → On Hold before releasing WhatsApp.",
+  });
+  return sendMail({ to, subject, text, html });
+}
+
+export async function sendAccountsOwnerQueryEmail({
+  to,
+  vehicle,
+  ownerName,
+  ownerMobile,
+  siteName,
+  batchId,
+  periodLabel,
+  message,
+  payUrl,
+}) {
+  const subject = `NUCLICK payment query — ${vehicle || "vehicle"}`;
+  const text =
+    `Accounts team,\n\n` +
+    `A vehicle owner raised a query from the payment advice link.\n\n` +
+    `Vehicle: ${vehicle || "—"}\n` +
+    `Owner: ${ownerName || "—"}\n` +
+    `Mobile: ${ownerMobile || "—"}\n` +
+    `Site: ${siteName || "—"}\n` +
+    `Report: #${batchId || "—"}\n` +
+    `Period: ${periodLabel || "—"}\n` +
+    (payUrl ? `Payment link: ${payUrl}\n` : "") +
+    `\nQuery:\n${message || ""}\n\n— NUCLICK by BTT\n`;
+  const html = renderBrandedEmail({
+    preheader: `Owner query for ${vehicle || "a vehicle"}`,
+    title: "Payment query",
+    greeting: "Accounts team,",
+    intro: "A vehicle owner raised a query from the payment advice link.",
+    rows: [
+      { label: "Vehicle", value: vehicle || "—" },
+      { label: "Owner", value: ownerName || "—" },
+      { label: "Mobile", value: ownerMobile || "—" },
+      { label: "Site", value: siteName || "—" },
+      { label: "Report", value: batchId ? `#${batchId}` : "—" },
+      { label: "Period", value: periodLabel || "—" },
+      { label: "Query", value: message || "—" },
+    ],
+    cta: payUrl ? { href: payUrl, label: "Open payment advice" } : null,
+    note: "The same query is also listed in Admin → Payments → Owner queries.",
+  });
+  return sendMail({ to, subject, text, html });
+}
+
 export async function sendSiteManagerExpiryEmail({
   to,
   fullName,

@@ -174,9 +174,39 @@ function isBeforeGrossHeader(h) {
   return true;
 }
 
+function money2(n) {
+  return Math.round(Number(n || 0) * 100) / 100;
+}
+
+function amountsMatch(a, b) {
+  if (a == null || b == null || !Number.isFinite(Number(a)) || !Number.isFinite(Number(b))) return false;
+  return Math.abs(money2(a) - money2(b)) < 0.015;
+}
+
+/** Excel column BE is index 56. Prefer the AMOUNT header when present. */
+const AMOUNT_COLUMN_BE = 56;
+
+function findAmountIndex(headers) {
+  const byHeader = headers.findIndex((h) => norm(h) === "amount");
+  if (byHeader >= 0) return byHeader;
+  return AMOUNT_COLUMN_BE;
+}
+
+function colLetter(index) {
+  let n = Number(index) + 1;
+  let out = "";
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out || "BE";
+}
+
 /**
  * Parse HSBC-style billing workbook.
- * Toll / Adhoc stay parked and are not shown as trip rows.
+ * Trip amounts are slab rate × trip count. Excel AMOUNT (column BE) is compared
+ * with that trip sum plus Toll and Adhoc. A mismatch holds the vehicle line.
  */
 export function parseHsbcWorkbook(buffer, { siteName = "", storedRates = [] } = {}) {
   const wb = XLSX.read(buffer, { type: "buffer", cellDates: true });
@@ -203,7 +233,9 @@ export function parseHsbcWorkbook(buffer, { siteName = "", storedRates = [] } = 
 
     const vehicleIdx = headers.findIndex((h) => norm(h).includes("vehicleno") || norm(h) === "vehiclenumber");
     const codeIdx = headers.findIndex((h) => norm(h) === "code");
-    const amountIdx = headers.findIndex((h) => norm(h) === "amount");
+    const amountIdx = findAmountIndex(headers);
+    const tollIdx = headers.findIndex((h) => norm(h) === "toll");
+    const adhocIdx = headers.findIndex((h) => norm(h) === "adhoc");
     const grossIdx = headers.findIndex((h) => norm(h) === "gross");
     const netIdx = headers.findIndex((h) => norm(h).includes("netpay"));
     const mobileIdx = headers.findIndex(isMobileHeader);
@@ -255,8 +287,19 @@ export function parseHsbcWorkbook(buffer, { siteName = "", storedRates = [] } = 
         tripCount += tripsN;
       }
 
-      const sheetAmount = amountIdx >= 0 ? num(values[amountIdx]) : null;
-      const amount = sheetAmount != null ? sheetAmount : tripSum;
+      const toll = tollIdx >= 0 ? num(values[tollIdx]) || 0 : 0;
+      const adhoc = adhocIdx >= 0 ? num(values[adhocIdx]) || 0 : 0;
+      const calculatedAmount = money2(tripSum + toll + adhoc);
+      const sheetAmount = num(values[amountIdx]);
+      const amountMatched = amountsMatch(calculatedAmount, sheetAmount);
+      const amount = sheetAmount != null ? sheetAmount : calculatedAmount;
+      const amountDifference =
+        sheetAmount == null ? null : money2(calculatedAmount - sheetAmount);
+      const holdRemark = amountMatched
+        ? null
+        : sheetAmount == null
+          ? `HOLD: Excel AMOUNT column ${colLetter(amountIdx)} is missing. Calculated amount ₹${calculatedAmount}.`
+          : `HOLD: Calculated amount ₹${calculatedAmount} does not match Excel AMOUNT ₹${sheetAmount} (difference ₹${amountDifference}).`;
 
       const deductionsBefore = [];
       if (beforeStart >= 0) {
@@ -314,7 +357,19 @@ export function parseHsbcWorkbook(buffer, { siteName = "", storedRates = [] } = 
         period_label: period,
         code,
         trips,
+        toll: toll || null,
+        adhoc: adhoc || null,
         amount,
+        amount_check: {
+          column: colLetter(amountIdx),
+          trip_sum: money2(tripSum),
+          toll: money2(toll),
+          adhoc: money2(adhoc),
+          calculated_amount: calculatedAmount,
+          sheet_amount: sheetAmount,
+          difference: amountDifference,
+          matched: amountMatched,
+        },
         deductions_before: deductionsBefore,
         gross,
         deductions_after: deductionsAfter,
@@ -336,8 +391,8 @@ export function parseHsbcWorkbook(buffer, { siteName = "", storedRates = [] } = 
           0
         ),
         total_paid_rs: net,
-        remarks: null,
-        is_hold: false,
+        remarks: holdRemark,
+        is_hold: !amountMatched,
         line_details: advice,
         raw_row: { sheet_name: sheetName, period_label: period, advice },
       });
